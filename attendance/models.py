@@ -81,6 +81,20 @@ class Attendance(models.Model):
         global_policy = GlobalPermissionPolicy.get_policy()
         grace_mins = global_policy.grace_period_minutes or 15
 
+        # 2. Fetch approved permissions for this user & date (excuses late check-in & adjusts required hours)
+        approved_perms = list(PermissionRequest.objects.filter(
+            user=self.user,
+            date=self.date,
+            status='approved'
+        ))
+        has_approved_perm = bool(approved_perms)
+        approved_perm_mins = 0.0
+        for perm in approved_perms:
+            p_start = datetime.datetime.combine(self.date, perm.start_time)
+            p_end = datetime.datetime.combine(self.date, perm.end_time)
+            if p_end > p_start:
+                approved_perm_mins += (p_end - p_start).total_seconds() / 60.0
+
         # 3. Check-In Late Evaluation
         is_late_check_in = False
         if self.check_in:
@@ -91,40 +105,56 @@ class Attendance(models.Model):
             )
             delay_mins = (check_in_local - shift_datetime).total_seconds() / 60.0
 
-            if delay_mins > grace_mins:
-                has_approved_perm = PermissionRequest.objects.filter(
-                    user=self.user,
-                    date=self.date,
-                    status='approved'
-                ).exists()
-                if not has_approved_perm:
-                    is_late_check_in = True
+            if delay_mins > grace_mins and not has_approved_perm:
+                is_late_check_in = True
 
         # 4. Check-Out / Worked Duration Evaluation
         today = timezone.localdate()
+        if not self.check_in and not self.check_out:
+            if self.status not in ('week_off', 'on_leave'):
+                self.status = 'absent'
+            return self.status
+
         if self.check_in and self.check_out:
             worked_mins = (self.check_out - self.check_in).total_seconds() / 60.0
+            if worked_mins < 0:
+                worked_mins += 24 * 60  # Overnight shift where check_out was stored on same date
             
             start_mins = shift_start.hour * 60 + shift_start.minute
             end_mins = shift_end.hour * 60 + shift_end.minute
-            if end_mins <= start_mins:
-                end_mins += 24 * 60  # Overnight shift
-
-            shift_duration_mins = end_mins - start_mins
-            half_day_threshold_mins = shift_duration_mins / 2.0
-            full_day_threshold_mins = max(shift_duration_mins - grace_mins, shift_duration_mins - 30.0)
-
-            if worked_mins < half_day_threshold_mins:
-                if is_late_check_in:
-                    self.status = 'late'
-                else:
-                    self.status = 'absent' if worked_mins < 15 else 'half_day'
-            elif worked_mins < full_day_threshold_mins:
-                self.status = 'half_day'
-            elif is_late_check_in:
-                self.status = 'late'
+            if end_mins == start_mins:
+                shift_duration_mins = 8 * 60  # Fallback to standard 8-hour shift if start == end
             else:
-                self.status = 'present'
+                if end_mins < start_mins:
+                    end_mins += 24 * 60  # Overnight shift
+                shift_duration_mins = end_mins - start_mins
+
+            effective_shift_mins = max(60.0, shift_duration_mins - approved_perm_mins)
+            half_day_threshold_mins = effective_shift_mins / 2.0
+            full_day_tolerance_mins = max(float(grace_mins), 30.0)
+            full_day_threshold_mins = max(half_day_threshold_mins, effective_shift_mins - full_day_tolerance_mins)
+
+            # Check whether employee stayed until shift end (within tolerance)
+            shift_end_dt = timezone.make_aware(
+                datetime.datetime.combine(self.date, shift_end),
+                timezone.get_current_timezone()
+            )
+            if end_mins > 24 * 60:
+                shift_end_dt += datetime.timedelta(days=1)
+            check_out_local = timezone.localtime(self.check_out)
+            stayed_till_shift_end = check_out_local >= (shift_end_dt - datetime.timedelta(minutes=full_day_tolerance_mins))
+
+            if worked_mins < 15:
+                self.status = 'absent'
+            elif worked_mins >= full_day_threshold_mins:
+                self.status = 'late' if is_late_check_in else 'present'
+            elif is_late_check_in and stayed_till_shift_end and worked_mins >= (effective_shift_mins * 0.75):
+                # Arrived late but completed the rest of the shift (>= 75% of shift duration) until shift end
+                self.status = 'late'
+            elif worked_mins < half_day_threshold_mins:
+                self.status = 'half_day'
+            else:
+                self.status = 'half_day'
         elif self.check_in and self.date < today:
             # Past date record where employee forgot check-out
             if is_late_check_in:
@@ -275,9 +305,35 @@ class SalaryConfig(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='salary_config')
     monthly_base_salary = models.DecimalField(max_digits=10, decimal_places=2, default=0.00)
     late_deduction_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00) # Deduction per late check-in
-    lop_deduction_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00) # Deduction per LOP day (e.g. Base Salary / 30)
+    lop_deduction_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00) # Deduction per LOP day (e.g. Base Salary / days in month)
     max_permissions_per_month = models.IntegerField(default=2, help_text="Maximum permission requests allowed per month")
     max_hours_per_permission = models.DecimalField(max_digits=4, decimal_places=2, default=2.00, help_text="Maximum hours allowed per permission request")
+
+    def get_dynamic_rates(self, year=None, month=None):
+        import calendar
+        from django.utils import timezone
+        today = timezone.localdate()
+        y = year or today.year
+        m = month or today.month
+        days_in_month = calendar.monthrange(y, m)[1]
+        base = self.monthly_base_salary or Decimal('0.00')
+        if base > 0 and days_in_month > 0:
+            lop_rate = (base / Decimal(str(days_in_month))).quantize(Decimal('0.01'))
+            late_rate = (lop_rate / Decimal('2')).quantize(Decimal('0.01'))
+        else:
+            lop_rate = self.lop_deduction_amount or Decimal('0.00')
+            late_rate = self.late_deduction_amount or Decimal('0.00')
+        return lop_rate, late_rate, days_in_month
+
+    @property
+    def calculated_lop_rate(self):
+        lop_rate, _, _ = self.get_dynamic_rates()
+        return lop_rate
+
+    @property
+    def calculated_late_rate(self):
+        _, late_rate, _ = self.get_dynamic_rates()
+        return late_rate
 
     def __str__(self):
         return f"{self.user.username} - Base: {self.monthly_base_salary}"
@@ -349,3 +405,37 @@ class MonthlyPayroll(models.Model):
 
     def __str__(self):
         return f"{self.user.username} - {self.month}/{self.year} - Net: {self.net_salary} ({self.status})"
+
+
+class SalaryAdvance(models.Model):
+    PAYMENT_MODES = (
+        ('cash', 'Cash'),
+        ('upi', 'UPI'),
+        ('bank', 'Bank Transfer'),
+    )
+    STATUS_CHOICES = (
+        ('pending', 'Pending Settlement'),
+        ('settled', 'Settled'),
+    )
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='salary_advances')
+    month = models.IntegerField()  # 1-12 (strictly same-month settlement)
+    year = models.IntegerField()
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    date_given = models.DateField()
+    payment_mode = models.CharField(max_length=20, choices=PAYMENT_MODES, default='cash')
+    notes = models.TextField(blank=True, null=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', db_index=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='created_salary_advances')
+    created_at = models.DateTimeField(auto_now_add=True)
+    settled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='settled_salary_advances')
+    settled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-year', '-month', '-date_given', '-created_at']
+        indexes = [
+            models.Index(fields=['user', 'year', 'month', 'status']),
+            models.Index(fields=['year', 'month', 'status']),
+        ]
+
+    def __str__(self):
+        return f"{self.user.username} - Rs.{self.amount} ({self.month}/{self.year}) - {self.status}"

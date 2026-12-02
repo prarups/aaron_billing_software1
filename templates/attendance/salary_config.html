@@ -36,17 +36,35 @@
                             <label class="form-label small fw-bold text-muted">Monthly Base Salary (Rs.)</label>
                             <div class="input-group">
                                 <span class="input-group-text bg-light border-end-0 text-muted rounded-start-3">Rs.</span>
-                                <input type="number" step="0.01" name="monthly_base_salary" class="form-control border-start-0 rounded-end-3" value="{{ config.monthly_base_salary }}" placeholder="0.00" required>
+                                <input type="number" step="0.01" id="monthlyBaseSalaryInput" name="monthly_base_salary" class="form-control border-start-0 rounded-end-3" value="{{ config.monthly_base_salary }}" placeholder="0.00" required>
                             </div>
                             <div class="form-text small text-muted">Core fixed salary calculated for a full-attendance month.</div>
+                        </div>
+
+                        <!-- 2. Calculated Deduction Rates Preview -->
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
+                                <div class="p-2.5 rounded-3 border bg-danger bg-opacity-10 border-danger border-opacity-25">
+                                    <span class="d-block text-uppercase fw-bold text-danger" style="font-size: 0.65rem;">LOP Deduction / Day</span>
+                                    <strong id="lopRatePreview" class="text-danger fs-6">₹ {{ lop_rate|floatformat:2 }}</strong>
+                                    <small class="d-block text-muted" style="font-size: 0.65rem;">Base ÷ {{ days_in_month }} days</small>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div class="p-2.5 rounded-3 border bg-warning bg-opacity-10 border-warning border-opacity-25">
+                                    <span class="d-block text-uppercase fw-bold text-dark" style="font-size: 0.65rem;">Late Deduction (0.5 Day)</span>
+                                    <strong id="lateRatePreview" class="text-danger fs-6">₹ {{ late_rate|floatformat:2 }}</strong>
+                                    <small class="d-block text-muted" style="font-size: 0.65rem;">Per {% if global_policy.late_threshold_for_half_day_deduction == 1 %}1 Late{% else %}{{ global_policy.late_threshold_for_half_day_deduction|default:1 }} Lates{% endif %}</small>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Automated Deduction Policy Info Card -->
                         <div class="card border-0 bg-light rounded-3 p-3 mb-4 small">
                             <h6 class="fw-bold text-dark mb-2"><i class="bi bi-robot me-1 text-primary"></i>Automated Payroll Rules</h6>
                             <ul class="list-unstyled text-muted mb-0 lh-base text-xxs">
-                                <li class="mb-1.5"><i class="bi bi-check2-circle text-success me-1"></i><strong>Dynamic Daily Rate (LOP Cut):</strong> Automatically calculated as <code>Base Salary / Days in Month (31, 30, or 28 Days)</code> per unapproved absent day.</li>
-                                <li><i class="bi bi-check2-circle text-warning me-1"></i><strong>Automated Late Penalty:</strong> Every <code>1 Late Check-in</code> in a month automatically deducts <strong>Half Day Salary</strong>.</li>
+                                <li class="mb-1.5"><i class="bi bi-check2-circle text-success me-1"></i><strong>Dynamic Daily Rate (LOP Cut):</strong> Automatically calculated as <code>Base Salary / Days in Month ({{ days_in_month }} Days)</code> per unapproved absent day.</li>
+                                <li><i class="bi bi-check2-circle text-warning me-1"></i><strong>Automated Late Penalty:</strong> Every <code>{{ global_policy.late_threshold_for_half_day_deduction|default:1 }} Late Check-in{% if global_policy.late_threshold_for_half_day_deduction|default:1 > 1 %}s{% endif %}</code> in a month automatically deducts <strong>Half Day Salary</strong>.</li>
                             </ul>
                         </div>
 
@@ -60,4 +78,28 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const baseInput = document.getElementById('monthlyBaseSalaryInput');
+        const lopPreview = document.getElementById('lopRatePreview');
+        const latePreview = document.getElementById('lateRatePreview');
+        const daysInMonth = parseInt("{{ days_in_month|default:'30' }}", 10) || 30;
+
+        function updateDeductionPreview() {
+            const base = parseFloat(baseInput ? baseInput.value : '0') || 0;
+            const lopRate = base > 0 ? (base / daysInMonth) : 0;
+            const lateRate = lopRate / 2;
+            if (lopPreview) lopPreview.textContent = '₹ ' + lopRate.toFixed(2);
+            if (latePreview) latePreview.textContent = '₹ ' + lateRate.toFixed(2);
+        }
+
+        if (baseInput) {
+            baseInput.addEventListener('input', updateDeductionPreview);
+            baseInput.addEventListener('change', updateDeductionPreview);
+        }
+    });
+</script>
 {% endblock %}

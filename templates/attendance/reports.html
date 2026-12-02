@@ -467,22 +467,28 @@
                                         <td class="p-1">
                                             {% if day.status == 'checked_in' %}
                                                 <span class="badge rounded-circle bg-info text-dark d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.58rem; font-weight: bold;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}Checked In (Active Shift){% endif %}" 
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'checked_in', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '', '', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}')"{% endif %}>IN</span>
+                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'checked_in', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>IN</span>
                                             {% elif day.status == 'present' %}
                                                 <span class="badge rounded-circle bg-success d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.62rem;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}Present{% endif %}" 
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'present', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '', '', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}')"{% endif %}>P</span>
+                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'present', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>P</span>
                                             {% elif day.status == 'late' %}
                                                 <span class="badge rounded-circle bg-warning d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %} text-dark" style="width: 22px; height: 22px; font-size: 0.62rem;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}Late Check-in{% endif %}"
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'late', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '', '', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}')"{% endif %}>L</span>
+                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'late', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>L</span>
                                             {% elif day.status == 'half_day' %}
                                                 <span class="badge rounded-circle bg-secondary d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.62rem;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}Half Day{% endif %}"
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'half_day', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '', '', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}')"{% endif %}>H</span>
+                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'half_day', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>H</span>
                                             {% elif day.status == 'week_off' %}
                                                 <span class="badge rounded-circle d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.62rem; background-color: #0284c7; color: #ffffff;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}Week Off (Role Monthly Allowance){% endif %}"
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'week_off', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '', '', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}')"{% endif %}>WO</span>
+                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'week_off', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>WO</span>
+                                            {% elif day.status == 'on_leave' %}
+                                                <span class="badge rounded-circle d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.62rem; background-color: #7c3aed; color: #ffffff;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}On Leave{% endif %}"
+                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'on_leave', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>V</span>
                                             {% elif day.status == 'absent' %}
                                                 <span class="badge rounded-circle bg-danger d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.62rem;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}Absent / Unrecorded{% endif %}"
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'absent', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '', '', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}')"{% endif %}>A</span>
+                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'absent', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>A</span>
+                                            {% elif day.status == 'not_joined' %}
+                                                <span class="badge rounded-circle bg-light text-muted border d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.55rem;" title="Not Joined Yet (Joining Date: {{ item.user.date_of_joining|date:'d M Y' }})"
+                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('0', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'absent', '', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '', '', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>-</span>
                                             {% else %}
                                                 <span class="text-muted opacity-30" style="font-size: 0.7rem;">-</span>
                                             {% endif %}
@@ -721,7 +727,7 @@
                                                 type="button" 
                                                 data-bs-toggle="modal" 
                                                 data-bs-target="#editAttendanceModal"
-                                                onclick="initEditModal('{{ record.id }}', '{{ record.user.username }}', '{{ record.date|date:"d M Y" }}', '{{ record.status }}', '{{ record.notes|default:"" }}', '{{ record.user.id }}', '{{ record.date|date:"Y-m-d" }}', '{{ record.check_in|date:"H:i" }}', '{{ record.check_out|date:"H:i" }}', '{{ record.user.shift_start_time|time:"H:i" }}', '{{ record.user.shift_end_time|time:"H:i" }}')"
+                                                onclick="initEditModal('{{ record.id }}', '{{ record.user.username|escapejs }}', '{{ record.date|date:"d M Y" }}', '{{ record.status }}', '{{ record.notes|default:""|escapejs }}', '{{ record.user.id }}', '{{ record.date|date:"Y-m-d" }}', '{{ record.check_in|date:"H:i" }}', '{{ record.check_out|date:"H:i" }}', '{{ record.user.shift_start_time|time:"H:i" }}', '{{ record.user.shift_end_time|time:"H:i" }}', '{{ record.user.date_of_joining|date:"Y-m-d"|default:"" }}')"
                                                 style="font-size: 0.72rem;">
                                             <i class="bi bi-pencil-fill"></i>
                                             <span>Edit</span>
@@ -1048,8 +1054,13 @@
         const [inH, inM] = shiftIn.split(':').map(Number);
         const [outH, outM] = shiftOut.split(':').map(Number);
         
-        const inTotalMins = (inH || 9) * 60 + (inM || 0);
-        let outTotalMins = (outH || 17) * 60 + (outM || 0);
+        const safeInH = isNaN(inH) ? 9 : inH;
+        const safeInM = isNaN(inM) ? 0 : inM;
+        const safeOutH = isNaN(outH) ? 17 : outH;
+        const safeOutM = isNaN(outM) ? 0 : outM;
+        
+        const inTotalMins = safeInH * 60 + safeInM;
+        let outTotalMins = safeOutH * 60 + safeOutM;
         if (outTotalMins <= inTotalMins) outTotalMins += 24 * 60;
         
         const duration = outTotalMins - inTotalMins;
@@ -1057,7 +1068,7 @@
         if (type === 'full') {
             document.getElementById('editCheckInTime').value = shiftIn;
             document.getElementById('editCheckOutTime').value = shiftOut;
-            document.getElementById('editStatus').value = 'auto';
+            document.getElementById('editStatus').value = 'present';
             document.getElementById('editNotes').value = `Full Shift (${shiftIn} - ${shiftOut})`;
         } else if (type === 'half') {
             const halfOutMins = inTotalMins + Math.round(duration / 2);
@@ -1067,7 +1078,7 @@
             
             document.getElementById('editCheckInTime').value = shiftIn;
             document.getElementById('editCheckOutTime').value = halfOutStr;
-            document.getElementById('editStatus').value = 'auto';
+            document.getElementById('editStatus').value = 'half_day';
             document.getElementById('editNotes').value = `Half Day Shift (${shiftIn} - ${halfOutStr})`;
         } else if (type === 'late') {
             const lateInMins = inTotalMins + 90; // 1.5 hrs late
@@ -1077,7 +1088,7 @@
             
             document.getElementById('editCheckInTime').value = lateInStr;
             document.getElementById('editCheckOutTime').value = shiftOut;
-            document.getElementById('editStatus').value = 'auto';
+            document.getElementById('editStatus').value = 'late';
             document.getElementById('editNotes').value = `Late Entry Shift (${lateInStr} - ${shiftOut})`;
         } else if (type === 'absent') {
             document.getElementById('editCheckInTime').value = '';
@@ -1092,9 +1103,19 @@
         }
     }
 
-    function initEditModal(id, username, date, status, notes, userId, isoDate, checkInTime, checkOutTime, shiftStart, shiftEnd) {
+    function formatIsoDateDisplay(isoStr) {
+        if (!isoStr) return '';
+        const parts = isoStr.split('-');
+        if (parts.length !== 3) return isoStr;
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const mIdx = parseInt(parts[1], 10) - 1;
+        return `${parts[2]} ${months[mIdx] || parts[1]} ${parts[0]}`;
+    }
+
+    function initEditModal(id, username, date, status, notes, userId, isoDate, checkInTime, checkOutTime, shiftStart, shiftEnd, joiningDate) {
         window.activeShiftStart = shiftStart || '09:00';
         window.activeShiftEnd = shiftEnd || '17:00';
+        window.activeJoiningDate = joiningDate || '';
         
         document.getElementById('editRecordId').value = id || 0;
         document.getElementById('editUserId').value = userId || '';
@@ -1103,26 +1124,65 @@
         document.getElementById('editEmpDate').textContent = date;
         document.getElementById('editCheckInTime').value = checkInTime || '';
         document.getElementById('editCheckOutTime').value = checkOutTime || '';
-        document.getElementById('editStatus').value = status || 'auto';
+        const statusEl = document.getElementById('editStatus');
+        const validStatuses = ['auto', 'present', 'half_day', 'late', 'week_off', 'absent'];
+        statusEl.value = validStatuses.includes(status) ? status : 'auto';
         document.getElementById('editNotes').value = notes || '';
         
         const checkInEl = document.getElementById('editCheckInTime');
+        const checkOutEl = document.getElementById('editCheckOutTime');
+        const onManualTimeChange = function() {
+            if ((checkInEl && checkInEl.value) || (checkOutEl && checkOutEl.value)) {
+                statusEl.value = 'auto';
+            }
+        };
         if (checkInEl) {
-            checkInEl.oninput = function() {
-                document.getElementById('editStatus').value = 'auto';
+            checkInEl.oninput = onManualTimeChange;
+            checkInEl.onchange = onManualTimeChange;
+        }
+        if (checkOutEl) {
+            checkOutEl.oninput = onManualTimeChange;
+            checkOutEl.onchange = onManualTimeChange;
+        }
+        if (statusEl) {
+            statusEl.onchange = function() {
+                if (this.value === 'absent' || this.value === 'week_off') {
+                    if (checkInEl) checkInEl.value = '';
+                    if (checkOutEl) checkOutEl.value = '';
+                }
             };
         }
         
         const alertBox = document.getElementById('editModalAlert');
-        if (alertBox) {
-            alertBox.classList.add('d-none');
-            alertBox.classList.remove('d-flex');
-        }
+        const alertMsg = document.getElementById('editModalAlertMsg');
         const btn = document.getElementById('saveEditBtn');
-        if (btn) {
-            btn.disabled = false;
-            btn.className = "btn btn-primary rounded-pill w-50 py-2 fw-bold";
-            btn.innerHTML = 'Save Changes';
+        const isBeforeJoining = Boolean(window.activeJoiningDate && isoDate && isoDate < window.activeJoiningDate);
+
+        if (isBeforeJoining) {
+            const dojFormatted = formatIsoDateDisplay(window.activeJoiningDate);
+            if (alertBox && alertMsg) {
+                alertMsg.textContent = `Employee not joined yet (Joining Date: ${dojFormatted}). Attendance is not applicable for ${username} on ${date}.`;
+                alertBox.className = "alert alert-danger border-0 shadow-sm rounded-3 mb-3 p-3 small d-flex align-items-center gap-2";
+                alertBox.style.backgroundColor = "#fee2e2";
+                alertBox.style.color = "#991b1b";
+                const icon = alertBox.querySelector('i');
+                if (icon) icon.className = "bi bi-exclamation-triangle-fill text-danger fs-6";
+            }
+            if (btn) {
+                btn.disabled = true;
+                btn.className = "btn btn-secondary rounded-pill w-50 py-2 fw-bold";
+                btn.innerHTML = 'Not Applicable';
+            }
+        } else {
+            if (alertBox) {
+                alertBox.classList.add('d-none');
+                alertBox.classList.remove('d-flex');
+            }
+            if (btn) {
+                btn.disabled = false;
+                btn.className = "btn btn-primary rounded-pill w-50 py-2 fw-bold";
+                btn.innerHTML = 'Save Changes';
+            }
         }
     }
 
@@ -1140,13 +1200,50 @@
         const alertBox = document.getElementById('editModalAlert');
         const alertMsg = document.getElementById('editModalAlertMsg');
         const btn = document.getElementById('saveEditBtn');
+
+        if (window.activeJoiningDate && isoDate && isoDate < window.activeJoiningDate) {
+            const dojFormatted = formatIsoDateDisplay(window.activeJoiningDate);
+            if (alertBox && alertMsg) {
+                alertMsg.textContent = `Employee not joined yet (Joining Date: ${dojFormatted}). Attendance is not applicable for this date.`;
+                alertBox.className = "alert alert-danger border-0 shadow-sm rounded-3 mb-3 p-3 small d-flex align-items-center gap-2";
+                alertBox.style.backgroundColor = "#fee2e2";
+                alertBox.style.color = "#991b1b";
+                const icon = alertBox.querySelector('i');
+                if (icon) icon.className = "bi bi-exclamation-triangle-fill text-danger fs-6";
+            }
+            return;
+        }
+        
+        if (status === 'auto' && !checkInTime && !checkOutTime) {
+            if (alertBox && alertMsg) {
+                alertMsg.textContent = 'Please enter Check-In and Check-Out times for Auto calculation, or select a specific status.';
+                alertBox.className = "alert alert-danger border-0 shadow-sm rounded-3 mb-3 p-3 small d-flex align-items-center gap-2";
+                alertBox.style.backgroundColor = "#fee2e2";
+                alertBox.style.color = "#991b1b";
+                const icon = alertBox.querySelector('i');
+                if (icon) icon.className = "bi bi-exclamation-triangle-fill text-danger fs-6";
+            }
+            return;
+        }
+
+        if (status === 'auto' && checkInTime && checkOutTime && checkInTime === checkOutTime) {
+            if (alertBox && alertMsg) {
+                alertMsg.textContent = 'Check-Out time must be after Check-In time.';
+                alertBox.className = "alert alert-danger border-0 shadow-sm rounded-3 mb-3 p-3 small d-flex align-items-center gap-2";
+                alertBox.style.backgroundColor = "#fee2e2";
+                alertBox.style.color = "#991b1b";
+                const icon = alertBox.querySelector('i');
+                if (icon) icon.className = "bi bi-exclamation-triangle-fill text-danger fs-6";
+            }
+            return;
+        }
         
         if (btn) {
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status"></span> Saving...';
         }
         
-        let url = "{% url 'attendance:edit_attendance_ajax' 0 %}".replace('0', id);
+        let url = "{% url 'attendance:edit_attendance_ajax' 0 %}".replace('/0/', '/' + id + '/');
         
         fetch(url, {
             method: 'POST',
@@ -1216,45 +1313,62 @@
     });
 
     document.addEventListener("DOMContentLoaded", function() {
-        const coords = Array.from(document.querySelectorAll('.gps-coord'));
-        let delay = 0;
-        const cache = {};
+        let gpsGeocoded = false;
 
-        coords.forEach(el => {
-            const lat = parseFloat(el.dataset.lat);
-            const lng = parseFloat(el.dataset.lng);
-            if (isNaN(lat) || isNaN(lng)) return;
+        function geocodeVisibleCoords() {
+            if (gpsGeocoded) return;
+            gpsGeocoded = true;
 
-            const cacheKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
-            if (cache[cacheKey]) {
-                el.textContent = cache[cacheKey];
-                return;
-            }
+            const coords = Array.from(document.querySelectorAll('#logsSection .gps-coord'));
+            let delay = 0;
+            const cache = {};
 
-            setTimeout(async () => {
-                try {
-                    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=14`, {
-                        headers: {
-                            'User-Agent': 'AaronHR-Reports-Locator'
-                        }
-                    });
-                    const data = await res.json();
-                    if (data && data.address) {
-                        const addr = data.address;
-                        const area = addr.suburb || addr.neighbourhood || addr.residential || addr.commercial || addr.village || addr.subdistrict || addr.city_district || addr.city || '';
-                        if (area) {
-                            const displayText = `(${area})`;
-                            cache[cacheKey] = displayText;
-                            el.textContent = displayText;
-                        }
-                    }
-                } catch (e) {
-                    console.error("Error geocoding:", e);
+            coords.forEach(el => {
+                const lat = parseFloat(el.dataset.lat);
+                const lng = parseFloat(el.dataset.lng);
+                if (isNaN(lat) || isNaN(lng)) return;
+
+                const cacheKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+                if (cache[cacheKey]) {
+                    el.textContent = cache[cacheKey];
+                    return;
                 }
-            }, delay);
-            
-            delay += 600;
-        });
+
+                setTimeout(async () => {
+                    try {
+                        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=14`, {
+                            headers: {
+                                'User-Agent': 'AaronHR-Reports-Locator'
+                            }
+                        });
+                        const data = await res.json();
+                        if (data && data.address) {
+                            const addr = data.address;
+                            const area = addr.suburb || addr.neighbourhood || addr.residential || addr.commercial || addr.village || addr.subdistrict || addr.city_district || addr.city || '';
+                            if (area) {
+                                const displayText = `(${area})`;
+                                cache[cacheKey] = displayText;
+                                el.textContent = displayText;
+                            }
+                        }
+                    } catch (e) {
+                        console.error("Error geocoding:", e);
+                    }
+                }, delay);
+
+                delay += 600;
+            });
+        }
+
+        const logsSection = document.getElementById('logsSection');
+        if (logsSection && logsSection.classList.contains('active')) {
+            geocodeVisibleCoords();
+        } else {
+            const logsTabBtn = document.getElementById('logs-tab');
+            if (logsTabBtn) {
+                logsTabBtn.addEventListener('shown.bs.tab', geocodeVisibleCoords, { once: true });
+            }
+        }
     });
 </script>
 {% endblock %}

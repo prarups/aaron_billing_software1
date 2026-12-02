@@ -405,11 +405,13 @@ def api_check_out(payload: AttendanceActionRequest, current_user = Depends(get_c
         attendance.check_out_photo = photo_file
         attendance.check_out_lat = Decimal(str(payload.lat))
         attendance.check_out_lng = Decimal(str(payload.lng))
+        attendance.recalculate_status()
         attendance.save()
         
         return {
             "success": True,
             "message": "Checked out successfully!",
+            "status": attendance.status,
             "time": timezone.localtime(attendance.check_out).strftime('%I:%M %p')
         }
     except HTTPException:

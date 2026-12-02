@@ -139,13 +139,15 @@
                                  {% endif %}
                                 <td class="fw-bold text-dark">₹ {{ item.salary_config.monthly_base_salary|default:"0.00" }}</td>
                                 <td>
-                                    <span class="badge rounded-pill px-2 py-0.5" style="background-color: #fef3c7; color: #b45309; font-size: 0.65rem;">
+                                    <div class="fw-bold text-danger" style="font-size: 0.75rem;">₹ {{ item.salary_config.calculated_late_rate|default:"0.00"|floatformat:2 }}</div>
+                                    <span class="badge rounded-pill px-2 py-0.5" style="background-color: #fef3c7; color: #b45309; font-size: 0.62rem;">
                                         <i class="bi bi-clock-history me-1"></i> {% if global_policy.late_threshold_for_half_day_deduction == 1 %}1 Late = 0.5 Day Cut{% else %}{{ global_policy.late_threshold_for_half_day_deduction|default:1 }} Lates = 0.5 Day Cut{% endif %}
                                     </span>
                                 </td>
                                 <td>
-                                    <span class="badge rounded-pill px-2 py-0.5" style="background-color: #fee2e2; color: #b91c1c; font-size: 0.65rem;">
-                                        <i class="bi bi-calculator me-1"></i> Dynamic (Salary / 30)
+                                    <div class="fw-bold text-danger" style="font-size: 0.75rem;">₹ {{ item.salary_config.calculated_lop_rate|default:"0.00"|floatformat:2 }} / day</div>
+                                    <span class="badge rounded-pill px-2 py-0.5" style="background-color: #fee2e2; color: #b91c1c; font-size: 0.62rem;">
+                                        <i class="bi bi-calculator me-1"></i> Dynamic (Base ÷ Month Days)
                                     </span>
                                 </td>
                                 <td class="text-end">

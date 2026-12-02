@@ -1,0 +1,1081 @@
+{% extends "base_attendance.html" %}
+
+{% block title %}Salary Advances - Aaron Billing{% endblock %}
+
+{% block content %}
+<style>
+    .sa-wrapper {
+        padding: 1.15rem 1.25rem;
+        background: #f4f6fb;
+        min-height: 100vh;
+    }
+
+    /* Hero Header */
+    .sa-hero {
+        background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 55%, #3730a3 100%);
+        border-radius: 16px;
+        padding: 1.25rem 1.5rem;
+        color: #ffffff;
+        box-shadow: 0 10px 28px -10px rgba(30, 27, 75, 0.45);
+        margin-bottom: 1.15rem;
+        position: relative;
+        overflow: hidden;
+    }
+    .sa-hero::after {
+        content: "";
+        position: absolute;
+        top: -40px;
+        right: -40px;
+        width: 180px;
+        height: 180px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(129, 140, 248, 0.25) 0%, rgba(129, 140, 248, 0) 70%);
+        pointer-events: none;
+    }
+    .sa-hero-title {
+        font-family: 'Outfit', 'Inter', sans-serif;
+        font-weight: 800;
+        font-size: 1.3rem;
+        margin: 0;
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        letter-spacing: -0.01em;
+    }
+    .sa-hero-subtitle {
+        color: rgba(226, 232, 240, 0.82);
+        font-size: 0.78rem;
+        margin-top: 0.25rem;
+    }
+
+    /* KPI Strip */
+    .sa-kpi {
+        background: #ffffff;
+        border-radius: 14px;
+        padding: 1rem 1.15rem;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.85rem;
+        height: 100%;
+    }
+    .sa-kpi-icon {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.15rem;
+        flex-shrink: 0;
+    }
+    .sa-kpi-label {
+        font-size: 0.66rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #64748b;
+    }
+    .sa-kpi-val {
+        font-family: 'Outfit', sans-serif;
+        font-size: 1.3rem;
+        font-weight: 800;
+        line-height: 1.2;
+        font-variant-numeric: tabular-nums;
+        margin-top: 0.15rem;
+    }
+    .sa-kpi-sub {
+        font-size: 0.69rem;
+        color: #94a3b8;
+        margin-top: 0.1rem;
+    }
+
+    /* Main Cards */
+    .sa-card {
+        background: #ffffff;
+        border-radius: 16px;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 4px 18px -4px rgba(15, 23, 42, 0.05);
+        overflow: visible;
+    }
+    .sa-card-ledger {
+        overflow: hidden;
+    }
+    .sa-card-header {
+        padding: 1rem 1.2rem;
+        border-bottom: 1px solid #f1f5f9;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        background: #ffffff;
+        border-top-left-radius: 16px;
+        border-top-right-radius: 16px;
+    }
+    .sa-card-title {
+        font-family: 'Outfit', sans-serif;
+        font-size: 0.94rem;
+        font-weight: 800;
+        color: #0f172a;
+        margin: 0;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    /* Inputs & Labels */
+    .sa-label {
+        font-size: 0.68rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #475569;
+        margin-bottom: 0.35rem;
+        display: block;
+    }
+    .sa-input, .sa-select {
+        border: 1.5px solid #e2e8f0 !important;
+        border-radius: 10px !important;
+        font-size: 0.8rem !important;
+        font-weight: 600 !important;
+        color: #0f172a !important;
+        padding: 0.48rem 0.75rem !important;
+        background-color: #ffffff !important;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .sa-input:focus, .sa-select:focus {
+        border-color: #4f46e5 !important;
+        box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12) !important;
+        outline: none !important;
+    }
+
+    /* Searchable Employee Picker */
+    .sa-emp-picker {
+        position: relative;
+    }
+    .sa-emp-search-wrap {
+        position: relative;
+    }
+    .sa-emp-search-icon {
+        position: absolute;
+        left: 0.8rem;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #64748b;
+        font-size: 0.82rem;
+        pointer-events: none;
+    }
+    .sa-emp-search-input {
+        padding-left: 2.2rem !important;
+        padding-right: 2.1rem !important;
+    }
+    .sa-emp-clear-btn {
+        position: absolute;
+        right: 0.55rem;
+        top: 50%;
+        transform: translateY(-50%);
+        border: none;
+        background: #f1f5f9;
+        color: #64748b;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.72rem;
+        cursor: pointer;
+    }
+    .sa-emp-clear-btn:hover {
+        background: #e2e8f0;
+        color: #0f172a;
+    }
+    .sa-emp-dropdown {
+        position: absolute;
+        top: calc(100% + 5px);
+        left: 0;
+        right: 0;
+        z-index: 1050;
+        background: #ffffff;
+        border: 1.5px solid #cbd5e1;
+        border-radius: 12px;
+        box-shadow: 0 14px 32px -6px rgba(15, 23, 42, 0.18);
+        max-height: 270px;
+        overflow-y: auto;
+        padding: 0.3rem;
+    }
+    .sa-emp-option {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.6rem;
+        padding: 0.52rem 0.65rem;
+        border-radius: 9px;
+        cursor: pointer;
+        transition: background 0.12s ease;
+    }
+    .sa-emp-option:hover, .sa-emp-option.active {
+        background: #eef2ff;
+    }
+    .sa-emp-avatar {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #4f46e5, #6366f1);
+        color: #ffffff;
+        font-size: 0.72rem;
+        font-weight: 800;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .sa-selected-chip {
+        background: #eef2ff;
+        border: 1.5px solid #c7d2fe;
+        border-radius: 10px;
+        padding: 0.5rem 0.7rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+    }
+
+    /* Eligibility Summary Box */
+    .sa-elig-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 0.45rem;
+    }
+    .sa-elig-tile {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 9px;
+        padding: 0.45rem 0.5rem;
+        text-align: center;
+    }
+    .sa-elig-tile-label {
+        font-size: 0.6rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        color: #64748b;
+        display: block;
+    }
+    .sa-elig-tile-val {
+        font-size: 0.78rem;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        display: block;
+        margin-top: 0.1rem;
+    }
+
+    /* Segmented Payment Mode Selector */
+    .sa-mode-group {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 0.45rem;
+    }
+    .sa-mode-radio {
+        display: none;
+    }
+    .sa-mode-btn {
+        border: 1.5px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 0.45rem 0.5rem;
+        text-align: center;
+        font-size: 0.74rem;
+        font-weight: 700;
+        color: #475569;
+        background: #ffffff;
+        cursor: pointer;
+        transition: all 0.15s ease;
+        user-select: none;
+    }
+    .sa-mode-btn:hover {
+        border-color: #a5b4fc;
+        background: #f8fafc;
+    }
+    .sa-mode-radio:checked + .sa-mode-btn {
+        border-color: #4f46e5;
+        background: #eef2ff;
+        color: #3730a3;
+        box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.12);
+    }
+
+    /* Dedicated Ledger Filter Toolbar (Zero Overlap) */
+    .sa-filter-bar {
+        padding: 0.85rem 1.2rem;
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+    }
+    .sa-filter-bar .sa-label {
+        font-size: 0.62rem;
+        margin-bottom: 0.22rem;
+    }
+    .sa-filter-bar .sa-select,
+    .sa-filter-bar .sa-input {
+        font-size: 0.76rem !important;
+        padding: 0.38rem 0.65rem !important;
+        border-radius: 8px !important;
+    }
+
+    /* Ledger Table */
+    .sa-table {
+        margin-bottom: 0;
+    }
+    .sa-table thead th {
+        font-size: 0.64rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: #64748b;
+        padding: 0.7rem 0.85rem;
+        background: #f8fafc;
+        border-bottom: 1.5px solid #e2e8f0;
+        white-space: nowrap;
+    }
+    .sa-table tbody td {
+        padding: 0.72rem 0.85rem;
+        vertical-align: middle;
+        font-size: 0.78rem;
+        border-bottom: 1px solid #f1f5f9;
+    }
+    .sa-table tbody tr:hover {
+        background-color: #fafbff;
+    }
+    .sa-branch-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        background: #eff6ff;
+        color: #1d4ed8;
+        border: 1px solid #bfdbfe;
+        border-radius: 999px;
+        padding: 0.18rem 0.55rem;
+        font-size: 0.66rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+    .sa-mode-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        border-radius: 999px;
+        padding: 0.18rem 0.55rem;
+        font-size: 0.66rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+    .sa-mode-cash { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .sa-mode-upi  { background: #f5f3ff; color: #6d28d9; border: 1px solid #ddd6fe; }
+    .sa-mode-bank { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+</style>
+
+<div class="sa-wrapper">
+    <!-- Hero Header -->
+    <div class="sa-hero">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 position-relative" style="z-index: 1;">
+            <div>
+                <h1 class="sa-hero-title">
+                    <i class="bi bi-cash-coin text-warning"></i>
+                    Salary Advances
+                    <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background: rgba(255,255,255,0.14); color: #e0e7ff; font-size: 0.7rem;">
+                        {{ selected_month_name }} {{ selected_year }}
+                    </span>
+                </h1>
+                <div class="sa-hero-subtitle">
+                    Record &amp; track mid-month staff advances. Settled strictly within the same month's salary (internal UI only — never shown on official Pay Slips).
+                </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <a href="{% url 'attendance:payroll_list' %}" class="btn btn-sm rounded-pill px-3 py-1.5 fw-bold text-white" style="background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.22); font-size: 0.76rem;">
+                    <i class="bi bi-sliders me-1"></i> Salary Configs
+                </a>
+                <a href="{% url 'attendance:pay_slips' %}?month={{ selected_month }}&year={{ selected_year }}" class="btn btn-sm btn-light rounded-pill px-3 py-1.5 fw-bold text-primary" style="font-size: 0.76rem;">
+                    <i class="bi bi-file-earmark-spreadsheet-fill me-1"></i> Pay Slips Statement
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- KPI Summary Strip -->
+    <div class="row g-3 mb-3">
+        <div class="col-md-4">
+            <div class="sa-kpi">
+                <div>
+                    <div class="sa-kpi-label">Total Advances ({{ selected_month_name }})</div>
+                    <div class="sa-kpi-val text-dark">₹ {{ total_given|floatformat:2 }}</div>
+                    <div class="sa-kpi-sub">{{ total_count }} advance record{{ total_count|pluralize }}</div>
+                </div>
+                <div class="sa-kpi-icon" style="background: #eef2ff; color: #4f46e5;">
+                    <i class="bi bi-wallet2"></i>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="sa-kpi">
+                <div>
+                    <div class="sa-kpi-label">Pending Settlement</div>
+                    <div class="sa-kpi-val" style="color: #d97706;">₹ {{ total_pending|floatformat:2 }}</div>
+                    <div class="sa-kpi-sub">Auto-settles when Pay Slip is marked Paid</div>
+                </div>
+                <div class="sa-kpi-icon" style="background: #fef3c7; color: #d97706;">
+                    <i class="bi bi-hourglass-split"></i>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="sa-kpi">
+                <div>
+                    <div class="sa-kpi-label">Settled ({{ selected_month_name }})</div>
+                    <div class="sa-kpi-val text-success">₹ {{ total_settled|floatformat:2 }}</div>
+                    <div class="sa-kpi-sub">Equalized within same month salary</div>
+                </div>
+                <div class="sa-kpi-icon" style="background: #d1fae5; color: #059669;">
+                    <i class="bi bi-check2-circle"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main 2-Column Workspace -->
+    <div class="row g-3 align-items-start">
+        <!-- Left: Record Salary Advance Form -->
+        <div class="col-xl-4 col-lg-5">
+            <div class="sa-card">
+                <div class="sa-card-header">
+                    <h2 class="sa-card-title">
+                        <span class="d-inline-flex align-items-center justify-content-center rounded-circle" style="width: 28px; height: 28px; background: #eef2ff; color: #4f46e5;">
+                            <i class="bi bi-plus-lg"></i>
+                        </span>
+                        Record Salary Advance
+                    </h2>
+                    <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background: #eef2ff; color: #4338ca; font-size: 0.64rem;">Same-Month Only</span>
+                </div>
+
+                <div class="p-3">
+                    <form method="post" action="{% url 'attendance:salary_advance_create' %}" id="salaryAdvanceForm" autocomplete="off">
+                        {% csrf_token %}
+                        <input type="hidden" name="month" value="{{ selected_month }}">
+                        <input type="hidden" name="year" value="{{ selected_year }}">
+                        <input type="hidden" name="user_id" id="advUserIdInput" value="">
+
+                        <!-- Searchable Employee Picker (Search by Name, Username, or Employee ID) -->
+                        <div class="mb-3 sa-emp-picker" id="empPickerRoot">
+                            <label class="sa-label" for="advEmployeeSearch">
+                                <i class="bi bi-person-search me-1 text-primary"></i>Select Employee (Name / ID)
+                            </label>
+
+                            <div class="sa-emp-search-wrap" id="empSearchBoxWrap">
+                                <i class="bi bi-search sa-emp-search-icon"></i>
+                                <input type="text"
+                                       id="advEmployeeSearch"
+                                       class="form-control sa-input sa-emp-search-input"
+                                       placeholder="Search by Name, Username or Employee ID..."
+                                       autocomplete="off">
+                                <button type="button" id="advEmployeeClearBtn" class="sa-emp-clear-btn d-none" title="Clear search">
+                                    <i class="bi bi-x-lg"></i>
+                                </button>
+                            </div>
+
+                            <!-- Selected Employee Chip -->
+                            <div id="advSelectedChip" class="sa-selected-chip mt-2 d-none">
+                                <div class="d-flex align-items-center gap-2 text-truncate">
+                                    <span id="advChipAvatar" class="sa-emp-avatar">A</span>
+                                    <div class="text-truncate lh-sm">
+                                        <div id="advChipName" class="fw-bold text-dark text-truncate" style="font-size: 0.78rem;"></div>
+                                        <div id="advChipMeta" class="text-muted text-truncate" style="font-size: 0.67rem;"></div>
+                                    </div>
+                                </div>
+                                <button type="button" id="advChipClearBtn" class="btn btn-sm btn-link text-danger p-0 ms-1" title="Change employee">
+                                    <i class="bi bi-x-circle-fill fs-6"></i>
+                                </button>
+                            </div>
+
+                            <!-- Floating Search Results Dropdown -->
+                            <div id="advEmpDropdown" class="sa-emp-dropdown d-none"></div>
+                        </div>
+
+                        <!-- Live Employee Salary & Eligibility Banner -->
+                        <div id="advEligibilityBox" class="p-2.5 rounded-3 border mb-3 d-none" style="background: #f8fafc; border-color: #e2e8f0 !important;">
+                            <div class="sa-elig-grid">
+                                <div class="sa-elig-tile">
+                                    <span class="sa-elig-tile-label">Base Salary</span>
+                                    <span id="advInfoBase" class="sa-elig-tile-val text-dark">₹ 0</span>
+                                </div>
+                                <div class="sa-elig-tile">
+                                    <span class="sa-elig-tile-label">Taken ({{ selected_month_name|slice:":3" }})</span>
+                                    <span id="advInfoTaken" class="sa-elig-tile-val" style="color: #d97706;">₹ 0</span>
+                                </div>
+                                <div class="sa-elig-tile">
+                                    <span class="sa-elig-tile-label">Eligible Left</span>
+                                    <span id="advInfoRemaining" class="sa-elig-tile-val text-success">₹ 0</span>
+                                </div>
+                            </div>
+
+                            <div id="advPaidWarning" class="mt-2 p-2 rounded-2 d-none" style="background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 0.71rem;">
+                                <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                <strong>Payroll already PAID</strong> for {{ selected_month_name }} {{ selected_year }}. Advances must be recorded before salary settlement.
+                            </div>
+                            <div id="advZeroSalaryWarning" class="mt-2 p-2 rounded-2 d-none" style="background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 0.71rem;">
+                                <div class="fw-bold"><i class="bi bi-exclamation-circle-fill me-1"></i>Monthly Base Salary is ₹ 0.00</div>
+                                <div class="mt-0.5">Configure this employee's Monthly Base Salary before recording an advance.</div>
+                                <a id="advConfigSalaryLink" href="#" class="btn btn-xs btn-danger rounded-pill px-2.5 py-0.5 fw-bold mt-1.5" style="font-size: 0.68rem;">
+                                    <i class="bi bi-sliders me-1"></i>Configure Salary &rarr;
+                                </a>
+                            </div>
+                            <div id="advLimitExhaustedWarning" class="mt-2 p-2 rounded-2 d-none" style="background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 0.71rem;">
+                                <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                Full monthly salary limit is already taken as advance for this month.
+                            </div>
+                        </div>
+
+                        <!-- Amount & Given Date -->
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
+                                <label class="sa-label" for="advAmountInput">Advance Amount (₹)</label>
+                                <input type="number" step="0.01" min="1" name="amount" id="advAmountInput" class="form-control sa-input" placeholder="e.g. 2000" required>
+                            </div>
+                            <div class="col-6">
+                                <label class="sa-label" for="advDateInput">Given Date</label>
+                                <input type="date" name="date_given" id="advDateInput" value="{{ today_date_str }}" max="{{ today_date_str }}" class="form-control sa-input" required>
+                            </div>
+                        </div>
+
+                        <!-- Payment Mode Pills -->
+                        <div class="mb-3">
+                            <label class="sa-label">Payment Mode</label>
+                            <div class="sa-mode-group">
+                                <div>
+                                    <input class="sa-mode-radio" type="radio" name="payment_mode" id="modeCash" value="cash" checked>
+                                    <label class="sa-mode-btn w-100" for="modeCash"><i class="bi bi-cash me-1"></i>Cash</label>
+                                </div>
+                                <div>
+                                    <input class="sa-mode-radio" type="radio" name="payment_mode" id="modeUpi" value="upi">
+                                    <label class="sa-mode-btn w-100" for="modeUpi"><i class="bi bi-phone me-1"></i>UPI</label>
+                                </div>
+                                <div>
+                                    <input class="sa-mode-radio" type="radio" name="payment_mode" id="modeBank" value="bank">
+                                    <label class="sa-mode-btn w-100" for="modeBank"><i class="bi bi-bank me-1"></i>Bank</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Reason / Notes -->
+                        <div class="mb-3">
+                            <label class="sa-label" for="advNotesInput">Reason / Notes</label>
+                            <textarea name="notes" id="advNotesInput" rows="2" class="form-control sa-input" placeholder="Optional note (e.g. Medical / Personal advance)..."></textarea>
+                        </div>
+
+                        <!-- Same-Month Policy Note -->
+                        <div class="p-2.5 rounded-3 mb-3 d-flex align-items-start gap-2" style="background: #eef2ff; color: #3730a3; font-size: 0.7rem; line-height: 1.4;">
+                            <i class="bi bi-info-circle-fill mt-0.5 flex-shrink-0"></i>
+                            <div>
+                                <strong>Same-Month Policy:</strong> Advances cannot exceed Monthly Base Salary and settle strictly in <strong>{{ selected_month_name }} {{ selected_year }}</strong> (never printed on official Pay Slips).
+                            </div>
+                        </div>
+
+                        <!-- Inline Form Validation Alert -->
+                        <div id="advFormError" class="alert alert-danger border-0 py-2 px-2.5 mb-2.5 d-none" style="font-size: 0.72rem; background: #fee2e2; color: #991b1b; border-radius: 10px;">
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                            <span id="advFormErrorMsg"></span>
+                        </div>
+
+                        <button type="submit" id="advSubmitBtn" class="btn btn-primary w-100 rounded-pill py-2 fw-bold shadow-sm" style="font-size: 0.82rem; background: linear-gradient(135deg, #4f46e5, #4338ca); border: none;">
+                            <i class="bi bi-plus-circle-fill me-1"></i> Record Advance
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right: Advance Ledger & Clean Non-Overlapping Filters -->
+        <div class="col-xl-8 col-lg-7">
+            <div class="sa-card sa-card-ledger">
+                <!-- Ledger Header -->
+                <div class="sa-card-header">
+                    <div class="d-flex align-items-center gap-2">
+                        <h2 class="sa-card-title">
+                            <i class="bi bi-journal-text text-primary"></i>
+                            Advance Ledger ({{ selected_month_name }} {{ selected_year }})
+                        </h2>
+                        <span class="badge bg-light text-secondary border rounded-pill px-2 py-0.5 fw-bold" style="font-size: 0.68rem;">
+                            {{ page_obj.paginator.count }} record{{ page_obj.paginator.count|pluralize }}
+                        </span>
+                    </div>
+                    {% if q_adv or branch_adv or status_adv %}
+                    <a href="{% url 'attendance:salary_advance_list' %}?month={{ selected_month }}&year={{ selected_year }}" class="btn btn-sm btn-outline-secondary rounded-pill px-2.5 py-1 fw-bold" style="font-size: 0.7rem;">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Filters
+                    </a>
+                    {% endif %}
+                </div>
+
+                <!-- Clean Dedicated Filter Bar (Responsive Grid — Zero Overlap) -->
+                <div class="sa-filter-bar">
+                    <form method="get" class="row g-2 align-items-end m-0">
+                        <div class="col-6 col-sm-3 col-xl-2">
+                            <label class="sa-label">Month</label>
+                            <select name="month" class="form-select sa-select w-100" onchange="this.form.submit()">
+                                <option value="1" {% if selected_month == 1 %}selected{% endif %}>January</option>
+                                <option value="2" {% if selected_month == 2 %}selected{% endif %}>February</option>
+                                <option value="3" {% if selected_month == 3 %}selected{% endif %}>March</option>
+                                <option value="4" {% if selected_month == 4 %}selected{% endif %}>April</option>
+                                <option value="5" {% if selected_month == 5 %}selected{% endif %}>May</option>
+                                <option value="6" {% if selected_month == 6 %}selected{% endif %}>June</option>
+                                <option value="7" {% if selected_month == 7 %}selected{% endif %}>July</option>
+                                <option value="8" {% if selected_month == 8 %}selected{% endif %}>August</option>
+                                <option value="9" {% if selected_month == 9 %}selected{% endif %}>September</option>
+                                <option value="10" {% if selected_month == 10 %}selected{% endif %}>October</option>
+                                <option value="11" {% if selected_month == 11 %}selected{% endif %}>November</option>
+                                <option value="12" {% if selected_month == 12 %}selected{% endif %}>December</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-sm-3 col-xl-2">
+                            <label class="sa-label">Year</label>
+                            <select name="year" class="form-select sa-select w-100" onchange="this.form.submit()">
+                                {% for y in years %}
+                                    <option value="{{ y }}" {% if selected_year == y %}selected{% endif %}>{{ y }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12 col-sm-6 col-xl-3">
+                            <label class="sa-label">Branch</label>
+                            <select name="branch_adv" class="form-select sa-select w-100" onchange="this.form.submit()">
+                                <option value="">All Branches</option>
+                                {% for b in branches %}
+                                    <option value="{{ b.id }}" {% if branch_adv == b.id|stringformat:"i" %}selected{% endif %}>{{ b.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-6 col-sm-4 col-xl-2">
+                            <label class="sa-label">Status</label>
+                            <select name="status_adv" class="form-select sa-select w-100" onchange="this.form.submit()">
+                                <option value="">All Status</option>
+                                <option value="pending" {% if status_adv == 'pending' %}selected{% endif %}>Pending</option>
+                                <option value="settled" {% if status_adv == 'settled' %}selected{% endif %}>Settled</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-sm-8 col-xl-3">
+                            <label class="sa-label">Search Staff</label>
+                            <div class="d-flex gap-1.5">
+                                <input type="text" name="q_adv" value="{{ q_adv }}" class="form-control sa-input flex-grow-1" placeholder="Name or Emp ID...">
+                                <button type="submit" class="btn btn-primary fw-bold px-3 flex-shrink-0" style="border-radius: 8px; font-size: 0.74rem; background: #4f46e5; border-color: #4f46e5;">
+                                    <i class="bi bi-search"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Advance Ledger Table (Includes Branch Column) -->
+                <div class="table-responsive">
+                    <table class="table sa-table align-middle">
+                        <thead>
+                            <tr>
+                                <th class="ps-3">Employee</th>
+                                <th>Branch</th>
+                                <th>Date Given</th>
+                                <th>Amount</th>
+                                <th>Mode</th>
+                                <th>Notes</th>
+                                <th>Status</th>
+                                <th class="pe-3 text-end">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for adv in advances %}
+                            <tr>
+                                <td class="ps-3">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="sa-emp-avatar" style="width: 28px; height: 28px; font-size: 0.68rem;">
+                                            {{ adv.user.first_name|first|upper|default:adv.user.username|first|upper }}
+                                        </span>
+                                        <div class="lh-sm">
+                                            <strong class="text-dark d-block" style="font-size: 0.8rem;">
+                                                {{ adv.user.first_name }} {{ adv.user.last_name }}
+                                                {% if not adv.user.first_name and not adv.user.last_name %}{{ adv.user.username }}{% endif %}
+                                            </strong>
+                                            <span class="text-muted" style="font-size: 0.67rem;">@{{ adv.user.username }} &middot; ID: {{ adv.user.employee_id|default:"-" }}</span>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    {% if adv.user.has_all_branches or adv.user.role == 'owner' or adv.user.role == 'regional_manager' or adv.user.role == 'admin' or adv.user.is_superuser %}
+                                        <span class="sa-branch-badge"><i class="bi bi-globe2"></i> All Branches</span>
+                                    {% elif adv.user.active_branch %}
+                                        <span class="sa-branch-badge"><i class="bi bi-shop"></i> {{ adv.user.active_branch.name }}</span>
+                                    {% elif adv.user.branches.all %}
+                                        <span class="sa-branch-badge"><i class="bi bi-shop"></i> {{ adv.user.branches.all.0.name }}</span>
+                                    {% else %}
+                                        <span class="text-muted" style="font-size: 0.7rem;">-</span>
+                                    {% endif %}
+                                </td>
+                                <td class="fw-semibold text-dark text-nowrap">{{ adv.date_given|date:"d M Y" }}</td>
+                                <td class="fw-bold text-danger text-nowrap" style="font-variant-numeric: tabular-nums;">₹ {{ adv.amount|floatformat:2 }}</td>
+                                <td>
+                                    {% if adv.payment_mode == 'cash' %}
+                                        <span class="sa-mode-pill sa-mode-cash"><i class="bi bi-cash"></i> Cash</span>
+                                    {% elif adv.payment_mode == 'upi' %}
+                                        <span class="sa-mode-pill sa-mode-upi"><i class="bi bi-phone"></i> UPI</span>
+                                    {% else %}
+                                        <span class="sa-mode-pill sa-mode-bank"><i class="bi bi-bank"></i> Bank</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-muted" style="max-width: 150px;">
+                                    <span class="d-inline-block text-truncate" style="max-width: 145px;" title="{{ adv.notes|default:'' }}">{{ adv.notes|default:"-" }}</span>
+                                </td>
+                                <td>
+                                    {% if adv.status == 'settled' %}
+                                        <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background-color: #d1fae5; color: #047857; border: 1px solid #a7f3d0; font-size: 0.65rem;"><i class="bi bi-check-circle-fill me-1"></i>Settled</span>
+                                    {% else %}
+                                        <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background-color: #fef3c7; color: #b45309; border: 1px solid #fde68a; font-size: 0.65rem;"><i class="bi bi-hourglass-split me-1"></i>Pending</span>
+                                    {% endif %}
+                                </td>
+                                <td class="pe-3 text-end text-nowrap">
+                                    {% if adv.status == 'pending' %}
+                                    <form method="post" action="{% url 'attendance:salary_advance_delete' adv.pk %}" class="d-inline" onsubmit="return confirm('Delete this pending advance of ₹{{ adv.amount }}?');">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-0.5 fw-bold" style="font-size: 0.7rem;" title="Delete pending advance">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </form>
+                                    {% else %}
+                                        <span class="text-muted" style="font-size: 0.68rem;"><i class="bi bi-lock-fill me-0.5"></i>Locked</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                                <td colspan="8" class="text-center py-5 text-muted" style="font-size: 0.8rem;">
+                                    <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-2" style="width: 48px; height: 48px; background: #f1f5f9; color: #94a3b8;">
+                                        <i class="bi bi-cash-stack fs-4"></i>
+                                    </div>
+                                    <div class="fw-bold text-dark">No salary advances found</div>
+                                    <div class="small text-muted">No advance records match {{ selected_month_name }} {{ selected_year }}{% if q_adv or branch_adv or status_adv %} with the current filters{% endif %}.</div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                {% if page_obj.has_other_pages %}
+                <div class="px-3 py-2.5 border-top bg-light d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span class="text-muted fw-semibold" style="font-size: 0.72rem;">
+                        Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }} records (Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }})
+                    </span>
+                    <ul class="pagination pagination-sm mb-0">
+                        {% if page_obj.has_previous %}
+                            <li class="page-item"><a class="page-link" href="?page={{ page_obj.previous_page_number }}&month={{ selected_month }}&year={{ selected_year }}&branch_adv={{ branch_adv }}&status_adv={{ status_adv }}&q_adv={{ q_adv|urlencode }}">Prev</a></li>
+                        {% endif %}
+                        {% if page_obj.has_next %}
+                            <li class="page-item"><a class="page-link" href="?page={{ page_obj.next_page_number }}&month={{ selected_month }}&year={{ selected_year }}&branch_adv={{ branch_adv }}&status_adv={{ status_adv }}&q_adv={{ q_adv|urlencode }}">Next</a></li>
+                        {% endif %}
+                    </ul>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const staffDirectory = {{ staff_directory_json|safe }};
+        const staffById = {};
+        staffDirectory.forEach(s => { staffById[String(s.id)] = s; });
+
+        const salaryConfigUrlTemplate = "{% url 'attendance:salary_config' 0 %}";
+        const form = document.getElementById('salaryAdvanceForm');
+        const userIdInput = document.getElementById('advUserIdInput');
+        const pickerRoot = document.getElementById('empPickerRoot');
+        const searchInput = document.getElementById('advEmployeeSearch');
+        const searchClearBtn = document.getElementById('advEmployeeClearBtn');
+        const dropdown = document.getElementById('advEmpDropdown');
+        const selectedChip = document.getElementById('advSelectedChip');
+        const chipAvatar = document.getElementById('advChipAvatar');
+        const chipName = document.getElementById('advChipName');
+        const chipMeta = document.getElementById('advChipMeta');
+        const chipClearBtn = document.getElementById('advChipClearBtn');
+
+        const infoBox = document.getElementById('advEligibilityBox');
+        const infoBase = document.getElementById('advInfoBase');
+        const infoTaken = document.getElementById('advInfoTaken');
+        const infoRem = document.getElementById('advInfoRemaining');
+        const paidWarn = document.getElementById('advPaidWarning');
+        const zeroSalWarn = document.getElementById('advZeroSalaryWarning');
+        const configSalLink = document.getElementById('advConfigSalaryLink');
+        const limitWarn = document.getElementById('advLimitExhaustedWarning');
+        const amtInput = document.getElementById('advAmountInput');
+        const formError = document.getElementById('advFormError');
+        const formErrorMsg = document.getElementById('advFormErrorMsg');
+
+        let activeMatches = [];
+        let activeHighlightIdx = -1;
+
+        function escapeHtml(str) {
+            return String(str || '').replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[m]));
+        }
+
+        function hideFormError() {
+            if (formError) formError.classList.add('d-none');
+            if (formErrorMsg) formErrorMsg.textContent = '';
+        }
+
+        function showFormError(msg) {
+            if (formErrorMsg) formErrorMsg.textContent = msg;
+            if (formError) formError.classList.remove('d-none');
+        }
+
+        function closeDropdown() {
+            if (dropdown) dropdown.classList.add('d-none');
+            activeHighlightIdx = -1;
+        }
+
+        function renderDropdown(query) {
+            if (!dropdown) return;
+            const q = (query || '').trim().toLowerCase();
+            if (!q) {
+                activeMatches = staffDirectory.slice(0, 25);
+            } else {
+                const matched = [];
+                for (let i = 0; i < staffDirectory.length; i++) {
+                    const s = staffDirectory[i];
+                    if (
+                        s.name.toLowerCase().includes(q) ||
+                        s.username.toLowerCase().includes(q) ||
+                        s.emp_id.toLowerCase().includes(q) ||
+                        s.branch.toLowerCase().includes(q)
+                    ) {
+                        matched.push(s);
+                        if (matched.length >= 30) break;
+                    }
+                }
+                activeMatches = matched;
+            }
+
+            activeHighlightIdx = activeMatches.length > 0 ? 0 : -1;
+
+            if (activeMatches.length === 0) {
+                dropdown.innerHTML = `
+                    <div class="text-center py-3 text-muted" style="font-size: 0.76rem;">
+                        <i class="bi bi-search d-block mb-1 opacity-50"></i>
+                        No staff found matching "<strong>${escapeHtml(query)}</strong>"
+                    </div>
+                `;
+            } else {
+                dropdown.innerHTML = activeMatches.map((s, idx) => {
+                    const initial = (s.name || s.username || '?').charAt(0).toUpperCase();
+                    const branchPart = s.branch ? ` &middot; <span class="text-primary">${escapeHtml(s.branch)}</span>` : '';
+                    const empIdPart = s.emp_id ? ` &middot; ID: <strong>${escapeHtml(s.emp_id)}</strong>` : '';
+                    const salBadge = s.base_salary > 0
+                        ? `<span class="badge bg-success-subtle text-success rounded-pill" style="font-size: 0.62rem;">₹${Math.round(s.base_salary)}</span>`
+                        : `<span class="badge bg-danger-subtle text-danger rounded-pill" style="font-size: 0.62rem;">No Salary</span>`;
+                    return `
+                        <div class="sa-emp-option ${idx === 0 ? 'active' : ''}" data-uid="${s.id}" data-idx="${idx}">
+                            <div class="d-flex align-items-center gap-2 text-truncate">
+                                <span class="sa-emp-avatar" style="width: 28px; height: 28px; font-size: 0.68rem;">${escapeHtml(initial)}</span>
+                                <div class="text-truncate lh-sm">
+                                    <div class="fw-bold text-dark text-truncate" style="font-size: 0.77rem;">${escapeHtml(s.name)}</div>
+                                    <div class="text-muted text-truncate" style="font-size: 0.66rem;">@${escapeHtml(s.username)}${empIdPart}${branchPart}</div>
+                                </div>
+                            </div>
+                            <div class="flex-shrink-0">${salBadge}</div>
+                        </div>
+                    `;
+                }).join('');
+            }
+            dropdown.classList.remove('d-none');
+        }
+
+        function updateHighlight() {
+            if (!dropdown) return;
+            const opts = dropdown.querySelectorAll('.sa-emp-option');
+            opts.forEach((el, idx) => {
+                el.classList.toggle('active', idx === activeHighlightIdx);
+                if (idx === activeHighlightIdx) {
+                    el.scrollIntoView({ block: 'nearest' });
+                }
+            });
+        }
+
+        function selectEmployee(uid) {
+            hideFormError();
+            const s = staffById[String(uid)];
+            if (!s) {
+                clearEmployee();
+                return;
+            }
+            if (userIdInput) userIdInput.value = String(s.id);
+            if (searchInput) {
+                searchInput.value = `${s.name}${s.emp_id ? ' (' + s.emp_id + ')' : ''}`;
+            }
+            if (searchClearBtn) searchClearBtn.classList.remove('d-none');
+
+            // Update Selected Chip
+            if (selectedChip) selectedChip.classList.remove('d-none');
+            if (chipAvatar) chipAvatar.textContent = (s.name || s.username || '?').charAt(0).toUpperCase();
+            if (chipName) chipName.textContent = s.name;
+            if (chipMeta) {
+                const parts = [`@${s.username}`];
+                if (s.emp_id) parts.push(`ID: ${s.emp_id}`);
+                if (s.branch) parts.push(s.branch);
+                chipMeta.textContent = parts.join(' · ');
+            }
+
+            // Update Eligibility Preview Box
+            if (infoBox) infoBox.classList.remove('d-none');
+            if (infoBase) infoBase.textContent = '₹ ' + s.base_salary.toFixed(2);
+            if (infoTaken) infoTaken.textContent = '₹ ' + s.already_taken.toFixed(2);
+            if (infoRem) infoRem.textContent = '₹ ' + s.remaining.toFixed(2);
+            if (configSalLink) {
+                configSalLink.href = salaryConfigUrlTemplate.replace('/0/', '/' + s.id + '/');
+            }
+
+            if (paidWarn) paidWarn.classList.toggle('d-none', !s.is_paid);
+            if (zeroSalWarn) zeroSalWarn.classList.toggle('d-none', s.is_paid || s.base_salary > 0);
+            if (limitWarn) limitWarn.classList.toggle('d-none', s.is_paid || s.base_salary <= 0 || s.remaining > 0);
+
+            closeDropdown();
+            if (amtInput && !s.is_paid && s.remaining > 0) {
+                amtInput.focus();
+            }
+        }
+
+        function clearEmployee() {
+            hideFormError();
+            if (userIdInput) userIdInput.value = '';
+            if (searchInput) searchInput.value = '';
+            if (searchClearBtn) searchClearBtn.classList.add('d-none');
+            if (selectedChip) selectedChip.classList.add('d-none');
+            if (infoBox) infoBox.classList.add('d-none');
+            if (paidWarn) paidWarn.classList.add('d-none');
+            if (zeroSalWarn) zeroSalWarn.classList.add('d-none');
+            if (limitWarn) limitWarn.classList.add('d-none');
+            closeDropdown();
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('focus', function() {
+                renderDropdown(this.value);
+            });
+            searchInput.addEventListener('input', function() {
+                // Typing invalidates previous selection until user picks from list
+                if (userIdInput && userIdInput.value) {
+                    userIdInput.value = '';
+                    if (selectedChip) selectedChip.classList.add('d-none');
+                    if (infoBox) infoBox.classList.add('d-none');
+                }
+                if (searchClearBtn) searchClearBtn.classList.toggle('d-none', !this.value.trim());
+                renderDropdown(this.value);
+            });
+            searchInput.addEventListener('keydown', function(e) {
+                if (!dropdown || dropdown.classList.contains('d-none')) return;
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (activeMatches.length > 0) {
+                        activeHighlightIdx = (activeHighlightIdx + 1) % activeMatches.length;
+                        updateHighlight();
+                    }
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (activeMatches.length > 0) {
+                        activeHighlightIdx = (activeHighlightIdx - 1 + activeMatches.length) % activeMatches.length;
+                        updateHighlight();
+                    }
+                } else if (e.key === 'Enter') {
+                    if (activeHighlightIdx >= 0 && activeMatches[activeHighlightIdx]) {
+                        e.preventDefault();
+                        selectEmployee(activeMatches[activeHighlightIdx].id);
+                    }
+                } else if (e.key === 'Escape') {
+                    closeDropdown();
+                }
+            });
+        }
+
+        if (dropdown) {
+            dropdown.addEventListener('mousedown', function(e) {
+                const opt = e.target.closest('.sa-emp-option');
+                if (opt) {
+                    e.preventDefault();
+                    selectEmployee(opt.dataset.uid);
+                }
+            });
+        }
+
+        if (searchClearBtn) {
+            searchClearBtn.addEventListener('click', function() {
+                clearEmployee();
+                if (searchInput) searchInput.focus();
+            });
+        }
+
+        if (chipClearBtn) {
+            chipClearBtn.addEventListener('click', function() {
+                clearEmployee();
+                if (searchInput) searchInput.focus();
+            });
+        }
+
+        document.addEventListener('click', function(e) {
+            if (pickerRoot && !pickerRoot.contains(e.target)) {
+                closeDropdown();
+            }
+        });
+
+        if (amtInput) {
+            amtInput.addEventListener('input', hideFormError);
+        }
+
+        if (form) {
+            form.addEventListener('submit', function(e) {
+                hideFormError();
+                const uid = userIdInput ? userIdInput.value : '';
+                if (!uid || !staffById[uid]) {
+                    e.preventDefault();
+                    showFormError('Please search and select a staff member from the list first.');
+                    if (searchInput) searchInput.focus();
+                    return;
+                }
+                const s = staffById[uid];
+                if (s.is_paid) {
+                    e.preventDefault();
+                    showFormError('Payroll is already marked PAID for this month. Advances must be recorded before salary settlement.');
+                    return;
+                }
+                if (s.base_salary <= 0) {
+                    e.preventDefault();
+                    showFormError('Monthly Base Salary is ₹0.00 for this employee. Click "Configure Salary" above to set it first.');
+                    return;
+                }
+                if (s.remaining <= 0) {
+                    e.preventDefault();
+                    showFormError('This employee has already reached 100% of their Monthly Base Salary limit for this month.');
+                    return;
+                }
+                const amt = parseFloat(amtInput ? amtInput.value : '0');
+                if (isNaN(amt) || amt <= 0) {
+                    e.preventDefault();
+                    showFormError('Please enter a valid advance amount greater than ₹0.');
+                    if (amtInput) amtInput.focus();
+                    return;
+                }
+                if (amt > s.remaining + 0.001) {
+                    e.preventDefault();
+                    showFormError('Entered amount (₹' + amt.toFixed(2) + ') exceeds the max eligible remaining limit (₹' + s.remaining.toFixed(2) + ') for this month.');
+                    if (amtInput) amtInput.focus();
+                    return;
+                }
+            });
+        }
+    });
+</script>
+{% endblock %}

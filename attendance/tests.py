@@ -3,7 +3,7 @@ from django.urls import reverse
 from django.utils import timezone
 from users.models import User
 from core.models import Branch
-from .models import Attendance, LeaveRequest, PermissionRequest, SalaryConfig, MonthlyPayroll
+from .models import Attendance, LeaveRequest, PermissionRequest, SalaryConfig, MonthlyPayroll, SalaryAdvance
 import datetime
 import calendar
 from decimal import Decimal
@@ -267,3 +267,534 @@ class AttendanceTestCase(TestCase):
         now_4 = local_shift_datetime + datetime.timedelta(hours=5)
         delay_4 = (now_4 - local_shift_datetime).total_seconds() / 60.0
         self.assertTrue(delay_4 > 240)
+
+    def test_manual_attendance_entry_shows_present_in_report(self):
+        import json
+        self.client.login(username="owner_user", password="testpassword")
+        today = timezone.localdate()
+
+        # Case 1: Previously absent employee, admin enters full-day times even if dropdown stayed on 'absent'
+        res = self.client.post(
+            reverse('attendance:edit_attendance_ajax', args=[0]),
+            data=json.dumps({
+                'user_id': self.staff.id,
+                'date': today.strftime('%Y-%m-%d'),
+                'check_in_time': '09:00',
+                'check_out_time': '17:00',
+                'status': 'absent',
+                'notes': 'Full day working',
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json()['success'])
+
+        att = Attendance.objects.get(user=self.staff, date=today)
+        self.assertEqual(att.status, 'present')
+        self.assertIsNotNone(att.check_in)
+        self.assertIsNotNone(att.check_out)
+
+        # Verify Attendance Reports grid shows Present (not Absent) and includes check_in/check_out times
+        report_res = self.client.get(reverse('attendance:reports'), {
+            'grid_month': today.month,
+            'grid_year': today.year,
+        })
+        self.assertEqual(report_res.status_code, 200)
+        staff_row = next(row for row in report_res.context['grid_data'] if row['user'].id == self.staff.id)
+        today_cell = next(d for d in staff_row['days'] if d['day'] == today.day)
+        self.assertEqual(today_cell['status'], 'present')
+        self.assertEqual(today_cell['check_in_time'], '09:00')
+        self.assertEqual(today_cell['check_out_time'], '17:00')
+        self.assertEqual(staff_row['summary']['present'], 1)
+
+        # Case 2: Explicitly marking an existing Present record as Absent (empty times) still works
+        res_abs = self.client.post(
+            reverse('attendance:edit_attendance_ajax', args=[att.pk]),
+            data=json.dumps({
+                'user_id': self.staff.id,
+                'date': today.strftime('%Y-%m-%d'),
+                'check_in_time': '',
+                'check_out_time': '',
+                'status': 'absent',
+                'notes': 'Marked Absent',
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_abs.status_code, 200)
+        att.refresh_from_db()
+        self.assertEqual(att.status, 'absent')
+        self.assertIsNone(att.check_in)
+        self.assertIsNone(att.check_out)
+
+    def test_manual_attendance_overnight_shift_not_marked_absent(self):
+        import json
+        from users.models import RoleShiftPolicy
+        policy = RoleShiftPolicy.get_policy_for_role(self.staff.role)
+        policy.shift_start_time = datetime.time(22, 0)
+        policy.shift_end_time = datetime.time(6, 0)
+        policy.save()
+        self.staff.refresh_from_db()
+
+        self.client.login(username="owner_user", password="testpassword")
+        today = timezone.localdate()
+
+        res = self.client.post(
+            reverse('attendance:edit_attendance_ajax', args=[0]),
+            data=json.dumps({
+                'user_id': self.staff.id,
+                'date': today.strftime('%Y-%m-%d'),
+                'check_in_time': '22:00',
+                'check_out_time': '06:00',
+                'status': 'auto',
+                'notes': 'Full Shift (22:00 - 06:00)',
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json()['success'])
+
+        att = Attendance.objects.get(user=self.staff, date=today)
+        self.assertEqual(att.status, 'present')
+        self.assertGreater(att.check_out, att.check_in)
+
+    def test_recalculate_status_without_times_preserves_absent_and_week_off(self):
+        today = timezone.localdate()
+        att_wo = Attendance.objects.create(
+            user=self.staff,
+            branch=self.branch,
+            date=today,
+            status='week_off'
+        )
+        self.assertEqual(att_wo.recalculate_status(), 'week_off')
+
+        att_abs = Attendance.objects.create(
+            user=self.staff,
+            branch=self.branch,
+            date=today - datetime.timedelta(days=1),
+            status='absent'
+        )
+        self.assertEqual(att_abs.recalculate_status(), 'absent')
+
+    def test_manual_attendance_blocked_before_date_of_joining(self):
+        import json
+        doj = datetime.date(2026, 11, 10)
+        self.staff.date_of_joining = doj
+        self.staff.save(update_fields=['date_of_joining'])
+
+        self.client.login(username="owner_user", password="testpassword")
+
+        # 1. Attempt manual entry before joining date (Nov 1) -> must be rejected with clear error
+        pre_join_date = datetime.date(2026, 11, 1)
+        res = self.client.post(
+            reverse('attendance:edit_attendance_ajax', args=[0]),
+            data=json.dumps({
+                'user_id': self.staff.id,
+                'date': pre_join_date.strftime('%Y-%m-%d'),
+                'check_in_time': '09:00',
+                'check_out_time': '17:00',
+                'status': 'present',
+                'notes': 'Full Shift',
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res.status_code, 200)
+        payload = res.json()
+        self.assertFalse(payload['success'])
+        self.assertIn('not joined yet', payload['message'].lower())
+        self.assertIn('not applicable', payload['message'].lower())
+        self.assertFalse(Attendance.objects.filter(user=self.staff, date=pre_join_date).exists())
+
+        # 2. Attempt manual entry on joining date (Nov 10) -> must succeed
+        res_ok = self.client.post(
+            reverse('attendance:edit_attendance_ajax', args=[0]),
+            data=json.dumps({
+                'user_id': self.staff.id,
+                'date': doj.strftime('%Y-%m-%d'),
+                'check_in_time': '09:00',
+                'check_out_time': '17:00',
+                'status': 'present',
+                'notes': 'First day',
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertTrue(res_ok.json()['success'])
+        self.assertTrue(Attendance.objects.filter(user=self.staff, date=doj, status='present').exists())
+
+        # 3. Verify Attendance Reports Monthly Grid marks Nov 1..9 as 'not_joined' (not 'absent')
+        report_res = self.client.get(reverse('attendance:reports'), {
+            'grid_month': 11,
+            'grid_year': 2026,
+        })
+        self.assertEqual(report_res.status_code, 200)
+        staff_row = next(row for row in report_res.context['grid_data'] if row['user'].id == self.staff.id)
+        nov_1_cell = next(d for d in staff_row['days'] if d['day'] == 1)
+        nov_9_cell = next(d for d in staff_row['days'] if d['day'] == 9)
+        nov_10_cell = next(d for d in staff_row['days'] if d['day'] == 10)
+        self.assertEqual(nov_1_cell['status'], 'not_joined')
+        self.assertEqual(nov_9_cell['status'], 'not_joined')
+        self.assertEqual(nov_10_cell['status'], 'present')
+
+    def test_my_summary_excludes_future_and_pre_joining_payslips(self):
+        today = timezone.localdate()
+        self.owner.date_of_joining = datetime.date(today.year, 1, 1)
+        self.owner.save(update_fields=['date_of_joining'])
+
+        # Seed stray past (2 years ago) and future (next year) payslips plus valid current-month payslip
+        MonthlyPayroll.objects.create(
+            user=self.owner, month=1, year=today.year - 2,
+            base_salary=Decimal('50000.00'), deductions=Decimal('0.00'), net_salary=Decimal('50000.00')
+        )
+        MonthlyPayroll.objects.create(
+            user=self.owner, month=1, year=today.year + 1,
+            base_salary=Decimal('50000.00'), deductions=Decimal('0.00'), net_salary=Decimal('50000.00')
+        )
+        MonthlyPayroll.objects.create(
+            user=self.owner, month=today.month, year=today.year,
+            base_salary=Decimal('50000.00'), deductions=Decimal('0.00'), net_salary=Decimal('50000.00')
+        )
+
+        self.client.login(username="owner_user", password="testpassword")
+
+        # 1. My Summary only shows valid payslips (no future year, no pre-joining year)
+        res = self.client.get(reverse('attendance:my_summary'))
+        self.assertEqual(res.status_code, 200)
+        shown_periods = [(p.year, p.month) for p in res.context['payslips']]
+        self.assertEqual(shown_periods, [(today.year, today.month)])
+        self.assertNotIn(today.year + 1, list(res.context['years']))
+        self.assertNotIn(today.year - 2, list(res.context['years']))
+
+        # 2. Requesting future year or pre-joining year does NOT auto-create new payslips
+        self.client.get(reverse('attendance:my_summary'), {'month': 5, 'year': today.year + 1})
+        self.client.get(reverse('attendance:my_summary'), {'month': 5, 'year': today.year - 2})
+        self.assertFalse(MonthlyPayroll.objects.filter(user=self.owner, month=5, year=today.year + 1).exists())
+        self.assertFalse(MonthlyPayroll.objects.filter(user=self.owner, month=5, year=today.year - 2).exists())
+
+        # 3. Generating payroll for a future year is blocked
+        self.client.post(reverse('attendance:generate_payroll'), {
+            'month': 3,
+            'year': today.year + 1
+        })
+        self.assertFalse(MonthlyPayroll.objects.filter(month=3, year=today.year + 1).exists())
+
+    def test_owner_self_manual_attendance_auto_calculate_and_report(self):
+        import json
+        from users.models import RoleShiftPolicy
+        policy = RoleShiftPolicy.get_policy_for_role('owner')
+        policy.shift_start_time = datetime.time(10, 30)
+        policy.shift_end_time = datetime.time(17, 0)
+        policy.save()
+        self.owner.refresh_from_db()
+
+        self.client.login(username="owner_user", password="testpassword")
+        today = timezone.localdate()
+
+        # 1. Auto with empty times must return validation error (not silently save as Absent)
+        res_empty = self.client.post(
+            reverse('attendance:edit_attendance_ajax', args=[0]),
+            data=json.dumps({
+                'user_id': self.owner.id,
+                'date': today.strftime('%Y-%m-%d'),
+                'check_in_time': '',
+                'check_out_time': '',
+                'status': 'auto',
+                'notes': 'Full day working',
+            }),
+            content_type='application/json'
+        )
+        self.assertFalse(res_empty.json()['success'])
+        self.assertFalse(Attendance.objects.filter(user=self.owner, date=today).exists())
+
+        # 2. Auto with identical check-in/check-out must return validation error (not Absent)
+        res_same = self.client.post(
+            reverse('attendance:edit_attendance_ajax', args=[0]),
+            data=json.dumps({
+                'user_id': self.owner.id,
+                'date': today.strftime('%Y-%m-%d'),
+                'check_in_time': '10:30',
+                'check_out_time': '10:30',
+                'status': 'auto',
+                'notes': 'Full shift',
+            }),
+            content_type='application/json'
+        )
+        self.assertFalse(res_same.json()['success'])
+        self.assertFalse(Attendance.objects.filter(user=self.owner, date=today).exists())
+
+        # 3. Auto with full owner shift (10:30 - 17:00) evaluates to Present and shows Present in Attendance Reports
+        res_ok = self.client.post(
+            reverse('attendance:edit_attendance_ajax', args=[0]),
+            data=json.dumps({
+                'user_id': self.owner.id,
+                'date': today.strftime('%Y-%m-%d'),
+                'check_in_time': '10:30',
+                'check_out_time': '17:00',
+                'status': 'auto',
+                'notes': 'Full Shift (10:30 - 17:00)',
+            }),
+            content_type='application/json'
+        )
+        self.assertTrue(res_ok.json()['success'])
+        att = Attendance.objects.get(user=self.owner, date=today)
+        self.assertEqual(att.status, 'present')
+
+        report_res = self.client.get(reverse('attendance:reports'), {
+            'grid_month': today.month,
+            'grid_year': today.year,
+        })
+        self.assertEqual(report_res.status_code, 200)
+        owner_row = next(row for row in report_res.context['grid_data'] if row['user'].id == self.owner.id)
+        today_cell = next(d for d in owner_row['days'] if d['day'] == today.day)
+        self.assertEqual(today_cell['status'], 'present')
+        self.assertEqual(owner_row['summary']['present'], 1)
+
+    def test_permission_request_rejects_past_date_and_passed_time(self):
+        from unittest.mock import patch
+        from django.contrib.messages import get_messages
+
+        # Fix "now" to 26 Nov 2026 at 14:30 IST
+        tz = timezone.get_current_timezone()
+        fixed_now = timezone.make_aware(datetime.datetime(2026, 11, 26, 14, 30, 0), tz)
+
+        self.client.login(username="staff_user", password="testpassword")
+
+        with patch('attendance.views.timezone.localtime', return_value=fixed_now):
+            # 1. Past date in the same month (24 Nov when today is 26 Nov) -> rejected
+            res_past_day = self.client.post(reverse('attendance:permission_request'), {
+                'date': '2026-11-24',
+                'start_time': '10:00',
+                'end_time': '11:00',
+                'reason': 'Past date test'
+            })
+            self.assertEqual(res_past_day.status_code, 302)
+            self.assertEqual(PermissionRequest.objects.filter(user=self.staff).count(), 0)
+            msgs = [str(m) for m in get_messages(res_past_day.wsgi_request)]
+            self.assertTrue(any('already passed' in m.lower() for m in msgs))
+
+            # 2. Same day (26 Nov) but already passed time (13:00 when now is 14:30) -> rejected
+            res_past_time = self.client.post(reverse('attendance:permission_request'), {
+                'date': '2026-11-26',
+                'start_time': '13:00',
+                'end_time': '14:00',
+                'reason': 'Passed time test'
+            })
+            self.assertEqual(res_past_time.status_code, 302)
+            self.assertEqual(PermissionRequest.objects.filter(user=self.staff).count(), 0)
+            msgs2 = [str(m) for m in get_messages(res_past_time.wsgi_request)]
+            self.assertTrue(any('already passed' in m.lower() for m in msgs2))
+
+            # 3. Same day (26 Nov) with present/future time (15:00 - 16:00) -> accepted
+            res_future = self.client.post(reverse('attendance:permission_request'), {
+                'date': '2026-11-26',
+                'start_time': '15:00',
+                'end_time': '16:00',
+                'reason': 'Upcoming errand'
+            })
+            self.assertEqual(res_future.status_code, 302)
+            self.assertEqual(PermissionRequest.objects.filter(user=self.staff).count(), 1)
+
+    def test_salary_config_shows_and_saves_lop_and_late_deductions(self):
+        today = timezone.localdate()
+        days_in_month = calendar.monthrange(today.year, today.month)[1]
+        expected_lop = (Decimal('31000.00') / Decimal(str(days_in_month))).quantize(Decimal('0.01'))
+        expected_late = (expected_lop / Decimal('2')).quantize(Decimal('0.01'))
+
+        self.client.login(username="owner_user", password="testpassword")
+
+        # 1. Saving base salary updates stored LOP and Late deduction rates
+        res_post = self.client.post(reverse('attendance:salary_config', args=[self.staff.id]), {
+            'monthly_base_salary': '31000.00'
+        })
+        self.assertEqual(res_post.status_code, 302)
+        self.salary_config.refresh_from_db()
+        self.assertEqual(self.salary_config.lop_deduction_amount, expected_lop)
+        self.assertEqual(self.salary_config.late_deduction_amount, expected_late)
+
+        # 2. Salary Config edit page displays calculated LOP and Late rates
+        res_get = self.client.get(reverse('attendance:salary_config', args=[self.staff.id]))
+        self.assertEqual(res_get.status_code, 200)
+        self.assertEqual(res_get.context['lop_rate'], expected_lop)
+        self.assertEqual(res_get.context['late_rate'], expected_late)
+        self.assertContains(res_get, f"{expected_lop:.2f}")
+        self.assertContains(res_get, f"{expected_late:.2f}")
+
+        # 3. My Summary Salary Config card displays calculated LOP and Late rates (even if stored fields were 0)
+        self.salary_config.lop_deduction_amount = Decimal('0.00')
+        self.salary_config.late_deduction_amount = Decimal('0.00')
+        self.salary_config.save(update_fields=['lop_deduction_amount', 'late_deduction_amount'])
+
+        self.client.login(username="staff_user", password="testpassword")
+        res_summary = self.client.get(reverse('attendance:my_summary'))
+        self.assertEqual(res_summary.status_code, 200)
+        self.assertEqual(res_summary.context['effective_lop_rate'], expected_lop)
+        self.assertEqual(res_summary.context['effective_late_rate'], expected_late)
+        self.assertContains(res_summary, f"{expected_lop:.2f}")
+        self.assertContains(res_summary, f"{expected_late:.2f}")
+
+    def test_full_day_shift_checkout_not_marked_half_day(self):
+        from users.models import RoleShiftPolicy
+        tz = timezone.get_current_timezone()
+        today = timezone.localdate()
+
+        policy = RoleShiftPolicy.get_policy_for_role(self.staff.role)
+        policy.shift_start_time = datetime.time(9, 30)
+        policy.shift_end_time = datetime.time(21, 30)
+        policy.save()
+        self.staff.refresh_from_db()
+
+        # 1. Checked in within grace (09:42) and checked out 10m before shift end (21:20) -> Present (not half_day)
+        att1 = Attendance.objects.create(
+            user=self.staff,
+            branch=self.branch,
+            date=today,
+            check_in=timezone.make_aware(datetime.datetime.combine(today, datetime.time(9, 42)), tz),
+            check_out=timezone.make_aware(datetime.datetime.combine(today, datetime.time(21, 20)), tz),
+            status='half_day',
+        )
+        att1.recalculate_status()
+        att1.save()
+        self.assertEqual(att1.status, 'present')
+
+        # Verify Recent Log History on Attendance Dashboard shows Present (not Half Day)
+        self.client.login(username="staff_user", password="testpassword")
+        dash_res = self.client.get(reverse('attendance:dashboard'))
+        self.assertEqual(dash_res.status_code, 200)
+        self.assertEqual(dash_res.context['recent_attendance'][0].status, 'present')
+
+        # 2. Approved 1-hour permission (09:30-10:30), worked 10:30-21:30 -> Present (not half_day)
+        d2 = today - datetime.timedelta(days=1)
+        PermissionRequest.objects.create(
+            user=self.staff,
+            date=d2,
+            start_time=datetime.time(9, 30),
+            end_time=datetime.time(10, 30),
+            reason='Morning errand',
+            status='approved',
+        )
+        att2 = Attendance.objects.create(
+            user=self.staff,
+            branch=self.branch,
+            date=d2,
+            check_in=timezone.make_aware(datetime.datetime.combine(d2, datetime.time(10, 30)), tz),
+            check_out=timezone.make_aware(datetime.datetime.combine(d2, datetime.time(21, 30)), tz),
+        )
+        att2.recalculate_status()
+        self.assertEqual(att2.status, 'present')
+
+        # 3. Late arrival (10:10) without permission, stayed until shift end (21:30) -> Late (not half_day)
+        d3 = today - datetime.timedelta(days=2)
+        att3 = Attendance.objects.create(
+            user=self.staff,
+            branch=self.branch,
+            date=d3,
+            check_in=timezone.make_aware(datetime.datetime.combine(d3, datetime.time(10, 10)), tz),
+            check_out=timezone.make_aware(datetime.datetime.combine(d3, datetime.time(21, 30)), tz),
+        )
+        att3.recalculate_status()
+        self.assertEqual(att3.status, 'late')
+
+        # 4. Genuine half day (09:30 - 15:30, 6 hrs out of 12) -> still Half Day
+        d4 = today - datetime.timedelta(days=3)
+        att4 = Attendance.objects.create(
+            user=self.staff,
+            branch=self.branch,
+            date=d4,
+            check_in=timezone.make_aware(datetime.datetime.combine(d4, datetime.time(9, 30)), tz),
+            check_out=timezone.make_aware(datetime.datetime.combine(d4, datetime.time(15, 30)), tz),
+        )
+        att4.recalculate_status()
+        self.assertEqual(att4.status, 'half_day')
+
+    def test_same_month_salary_advance_workflow_and_official_payslip_isolation(self):
+        today = timezone.localdate()
+        self.client.login(username="owner_user", password="testpassword")
+
+        # 1. Record two advances within base salary (30,000): 5,000 + 3,000 = 8,000
+        res1 = self.client.post(reverse('attendance:salary_advance_create'), {
+            'user_id': self.staff.id,
+            'month': today.month,
+            'year': today.year,
+            'amount': '5000.00',
+            'date_given': today.strftime('%Y-%m-%d'),
+            'payment_mode': 'cash',
+            'notes': 'First mid-month advance',
+        })
+        self.assertEqual(res1.status_code, 302)
+        res2 = self.client.post(reverse('attendance:salary_advance_create'), {
+            'user_id': self.staff.id,
+            'month': today.month,
+            'year': today.year,
+            'amount': '3000.00',
+            'date_given': today.strftime('%Y-%m-%d'),
+            'payment_mode': 'upi',
+            'notes': 'Second mid-month advance',
+        })
+        self.assertEqual(res2.status_code, 302)
+        self.assertEqual(SalaryAdvance.objects.filter(user=self.staff, month=today.month, year=today.year).count(), 2)
+
+        # 2. Exceeding monthly base salary (30,000 - 8,000 = 22,000 max remaining) must be blocked (no carry-forward)
+        res_over = self.client.post(reverse('attendance:salary_advance_create'), {
+            'user_id': self.staff.id,
+            'month': today.month,
+            'year': today.year,
+            'amount': '25000.00',
+            'date_given': today.strftime('%Y-%m-%d'),
+            'payment_mode': 'cash',
+            'notes': 'Too large',
+        })
+        self.assertEqual(res_over.status_code, 302)
+        self.assertEqual(SalaryAdvance.objects.filter(user=self.staff, month=today.month, year=today.year).count(), 2)
+
+        # 3. Future month advance must be blocked
+        res_future = self.client.post(reverse('attendance:salary_advance_create'), {
+            'user_id': self.staff.id,
+            'month': 1,
+            'year': today.year + 1,
+            'amount': '1000.00',
+            'date_given': today.strftime('%Y-%m-%d'),
+            'payment_mode': 'cash',
+        })
+        self.assertEqual(res_future.status_code, 302)
+        self.assertEqual(SalaryAdvance.objects.filter(user=self.staff, year=today.year + 1).count(), 0)
+
+        # 4. Pay Slips Statement shows internal Advance & Balance Payout in UI, while Official Net Salary is untouched
+        payroll = MonthlyPayroll.objects.create(
+            user=self.staff,
+            month=today.month,
+            year=today.year,
+            base_salary=Decimal('30000.00'),
+            deductions=Decimal('2000.00'),
+            net_salary=Decimal('28000.00'),
+            status='draft',
+        )
+        ps_res = self.client.get(reverse('attendance:pay_slips'), {'month': today.month, 'year': today.year})
+        self.assertEqual(ps_res.status_code, 200)
+        staff_payroll = next(p for p in ps_res.context['payrolls'] if p.user_id == self.staff.id)
+        self.assertEqual(staff_payroll.net_salary, Decimal('28000.00'))  # Official pay slip net unchanged
+        self.assertEqual(staff_payroll.advance_amount, Decimal('8000.00'))
+        self.assertEqual(staff_payroll.balance_payout, Decimal('20000.00'))
+
+        # 5. Employee My Summary UI shows My Salary Advances card for this month
+        self.client.login(username="staff_user", password="testpassword")
+        sum_res = self.client.get(reverse('attendance:my_summary'), {'month': today.month, 'year': today.year})
+        self.assertEqual(sum_res.status_code, 200)
+        self.assertEqual(sum_res.context['my_advance_total'], Decimal('8000.00'))
+        self.assertEqual(sum_res.context['my_balance_payout'], Decimal('20000.00'))
+        self.assertContains(sum_res, '8000.00')
+
+        # 6. Marking payroll Paid auto-settles same-month advances and blocks adding further advances for that month
+        self.client.login(username="owner_user", password="testpassword")
+        self.client.get(reverse('attendance:mark_payroll_paid', args=[payroll.id]))
+        self.assertEqual(
+            SalaryAdvance.objects.filter(user=self.staff, month=today.month, year=today.year, status='settled').count(),
+            2
+        )
+        self.client.post(reverse('attendance:salary_advance_create'), {
+            'user_id': self.staff.id,
+            'month': today.month,
+            'year': today.year,
+            'amount': '500.00',
+            'date_given': today.strftime('%Y-%m-%d'),
+            'payment_mode': 'cash',
+        })
+        self.assertEqual(SalaryAdvance.objects.filter(user=self.staff, month=today.month, year=today.year).count(), 2)

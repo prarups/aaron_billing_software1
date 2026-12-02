@@ -314,7 +314,7 @@
                             <label class="form-label text-muted fw-bold mb-1" style="font-size: 0.68rem; text-transform: uppercase;">
                                 Permission Date <span class="text-primary font-weight-normal">({{ current_month_name }})</span>
                             </label>
-                            <input type="date" name="date" min="{{ current_month_start }}" max="{{ current_month_end }}" class="form-control sp-input" required>
+                            <input type="date" name="date" id="perm_date_input" value="{{ today_date_str }}" min="{{ today_date_str }}" max="{{ current_month_end }}" class="form-control sp-input" required>
                         </div>
 
                         <!-- 12-Hour Start Time Selector -->
@@ -607,7 +607,9 @@
         const toggleModeBtn = document.getElementById('toggle_mode_btn');
         const durationMinsSel = document.getElementById('duration_mins_sel');
 
-        // Hidden Inputs
+        // Hidden Inputs & Date/Form Elements
+        const permForm = document.getElementById('permission_form_el');
+        const dateInput = document.getElementById('perm_date_input');
         const hiddenStartInput = document.getElementById('hidden_start_time');
         const hiddenEndInput = document.getElementById('hidden_end_time');
 
@@ -619,34 +621,85 @@
         let startPeriod = 'AM';
         let endPeriod = 'AM';
         let isCustomEndTime = false;
+        let isFormValid = true;
+
+        function setStartPeriodUI(period) {
+            startPeriod = period;
+            if (startAmBtn && startPmBtn) {
+                if (period === 'AM') {
+                    startAmBtn.className = 'btn btn-sm btn-primary fw-bold px-2.5';
+                    startPmBtn.className = 'btn btn-sm btn-outline-primary fw-bold px-2.5';
+                } else {
+                    startPmBtn.className = 'btn btn-sm btn-primary fw-bold px-2.5';
+                    startAmBtn.className = 'btn btn-sm btn-outline-primary fw-bold px-2.5';
+                }
+            }
+        }
+
+        function setEndPeriodUI(period) {
+            endPeriod = period;
+            if (endAmBtn && endPmBtn) {
+                if (period === 'AM') {
+                    endAmBtn.className = 'btn btn-sm btn-primary fw-bold px-2.5';
+                    endPmBtn.className = 'btn btn-sm btn-outline-primary fw-bold px-2.5';
+                } else {
+                    endPmBtn.className = 'btn btn-sm btn-primary fw-bold px-2.5';
+                    endAmBtn.className = 'btn btn-sm btn-outline-primary fw-bold px-2.5';
+                }
+            }
+        }
+
+        function getTodayIsoLocal() {
+            const now = new Date();
+            const y = now.getFullYear();
+            const m = String(now.getMonth() + 1).padStart(2, '0');
+            const d = String(now.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        // Auto-select current local time (rounded up to next 5-min slot) and AM/PM on page load
+        function initAutoCurrentTime() {
+            if (!startHourSel || !startMinSel) return;
+            const now = new Date();
+            let totalMins = now.getHours() * 60 + now.getMinutes();
+            // Round up to nearest 5-minute slot so initial time is always >= present time
+            let roundedMins = Math.ceil(totalMins / 5) * 5;
+            if (roundedMins >= 24 * 60) {
+                roundedMins = 23 * 60 + 55;
+            }
+            const startFmt = formatMinutesTo12h(roundedMins);
+            startHourSel.value = startFmt.h12Str;
+            startMinSel.value = startFmt.mStr;
+            setStartPeriodUI(startFmt.period);
+
+            const durMins = durationMinsSel ? parseInt(durationMinsSel.value, 10) : 60;
+            const endFmt = formatMinutesTo12h(Math.min(roundedMins + durMins, 23 * 60 + 55));
+            if (endHourSel && endMinSel) {
+                endHourSel.value = endFmt.h12Str;
+                endMinSel.value = endFmt.mStr;
+                setEndPeriodUI(endFmt.period);
+            }
+        }
 
         // Button Toggle Handlers
         if (startAmBtn && startPmBtn) {
             startAmBtn.addEventListener('click', function() {
-                startPeriod = 'AM';
-                startAmBtn.className = 'btn btn-sm btn-primary fw-bold px-2.5';
-                startPmBtn.className = 'btn btn-sm btn-outline-primary fw-bold px-2.5';
+                setStartPeriodUI('AM');
                 calculateAndUpdate();
             });
             startPmBtn.addEventListener('click', function() {
-                startPeriod = 'PM';
-                startPmBtn.className = 'btn btn-sm btn-primary fw-bold px-2.5';
-                startAmBtn.className = 'btn btn-sm btn-outline-primary fw-bold px-2.5';
+                setStartPeriodUI('PM');
                 calculateAndUpdate();
             });
         }
 
         if (endAmBtn && endPmBtn) {
             endAmBtn.addEventListener('click', function() {
-                endPeriod = 'AM';
-                endAmBtn.className = 'btn btn-sm btn-primary fw-bold px-2.5';
-                endPmBtn.className = 'btn btn-sm btn-outline-primary fw-bold px-2.5';
+                setEndPeriodUI('AM');
                 calculateAndUpdate();
             });
             endPmBtn.addEventListener('click', function() {
-                endPeriod = 'PM';
-                endPmBtn.className = 'btn btn-sm btn-primary fw-bold px-2.5';
-                endAmBtn.className = 'btn btn-sm btn-outline-primary fw-bold px-2.5';
+                setEndPeriodUI('PM');
                 calculateAndUpdate();
             });
         }
@@ -656,6 +709,15 @@
             toggleModeBtn.addEventListener('click', function() {
                 isCustomEndTime = !isCustomEndTime;
                 if (isCustomEndTime) {
+                    // Sync custom end time inputs to currently calculated end time & AM/PM
+                    const startObj = parseTo24h(startHourSel.value, startMinSel.value, startPeriod);
+                    const durMins = parseInt(durationMinsSel.value, 10);
+                    const syncedEnd = formatMinutesTo12h(Math.min(startObj.totalMins + durMins, 23 * 60 + 55));
+                    if (endHourSel && endMinSel) {
+                        endHourSel.value = syncedEnd.h12Str;
+                        endMinSel.value = syncedEnd.mStr;
+                        setEndPeriodUI(syncedEnd.period);
+                    }
                     durationModeWrap.classList.add('d-none');
                     endtimeModeWrap.classList.remove('d-none');
                     toggleModeBtn.innerHTML = '<i class="bi bi-clock me-0.5"></i> Select Duration';
@@ -668,9 +730,12 @@
             });
         }
 
-        // Event listeners on selects
-        [startHourSel, startMinSel, durationMinsSel, endHourSel, endMinSel].forEach(el => {
-            if (el) el.addEventListener('change', calculateAndUpdate);
+        // Event listeners on selects & date input
+        [dateInput, startHourSel, startMinSel, durationMinsSel, endHourSel, endMinSel].forEach(el => {
+            if (el) {
+                el.addEventListener('change', calculateAndUpdate);
+                el.addEventListener('input', calculateAndUpdate);
+            }
         });
 
         // Helper: Convert 12h + AM/PM to total minutes & 24h string
@@ -700,6 +765,9 @@
             return {
                 display: `${h12Str}:${mStr} ${period}`,
                 hhmm: `${h24Str}:${mStr}`,
+                h12Str: h12Str,
+                mStr: mStr,
+                period: period,
                 totalMins: mins
             };
         }
@@ -733,7 +801,22 @@
             // Render Range & Duration Text
             summaryRange.textContent = `${displayStart} ➔ ${displayEnd}`;
 
+            // Past Date / Passed Time Check
+            const selectedDate = dateInput ? dateInput.value : '';
+            const todayIso = getTodayIsoLocal();
+            const now = new Date();
+            const currentTotalMins = now.getHours() * 60 + now.getMinutes();
+
+            if (selectedDate && (selectedDate < todayIso || (selectedDate === todayIso && startObj.totalMins < currentTotalMins))) {
+                isFormValid = false;
+                summaryCard.className = 'p-2.5 rounded-3 mb-3 border bg-danger bg-opacity-10 border-danger border-opacity-25 text-danger';
+                summaryRange.className = 'fw-bold text-danger';
+                summaryDur.innerHTML = '<i class="bi bi-exclamation-octagon-fill me-1"></i>The time is already passed. Need to select from the present and future time only.';
+                return;
+            }
+
             if (diffMins <= 0) {
+                isFormValid = false;
                 summaryCard.className = 'p-2.5 rounded-3 mb-3 border bg-danger bg-opacity-10 border-danger border-opacity-25 text-danger';
                 summaryRange.className = 'fw-bold text-danger';
                 summaryDur.innerHTML = '<i class="bi bi-exclamation-octagon-fill me-1"></i>Invalid: End time must be after start time.';
@@ -749,17 +832,32 @@
             const diffHours = diffMins / 60.0;
 
             if (diffHours > maxAllowedHours) {
+                isFormValid = false;
                 summaryCard.className = 'p-2.5 rounded-3 mb-3 border bg-danger bg-opacity-10 border-danger border-opacity-25 text-danger';
                 summaryRange.className = 'fw-bold text-danger';
                 summaryDur.innerHTML = `Duration: <strong>${durStr}</strong> <span class="ms-1"><i class="bi bi-exclamation-triangle-fill me-0.5"></i>Exceeds max limit of {{ global_policy.formatted_max_hours }}.</span>`;
             } else {
+                isFormValid = true;
                 summaryCard.className = 'p-2.5 rounded-3 mb-3 border bg-success bg-opacity-10 border-success border-opacity-25 text-success';
                 summaryRange.className = 'fw-bold text-primary';
                 summaryDur.innerHTML = `Duration: <strong>${durStr}</strong> <span class="ms-1 text-success fw-bold"><i class="bi bi-check-circle-fill me-0.5"></i>(Within limit)</span>`;
             }
         }
 
-        // Initial Calculation on Page Load
+        if (permForm) {
+            permForm.addEventListener('submit', function(e) {
+                calculateAndUpdate();
+                if (!isFormValid) {
+                    e.preventDefault();
+                    if (summaryCard) {
+                        summaryCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                }
+            });
+        }
+
+        // Auto-select current time & AM/PM, then calculate on Page Load
+        initAutoCurrentTime();
         calculateAndUpdate();
 
         // Instant AJAX Approval / Rejection

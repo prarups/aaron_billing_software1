@@ -531,6 +531,10 @@
                                         <span class="mo-badge-status mo-bs-late"><i class="bi bi-exclamation-circle-fill"></i> Late Check-in</span>
                                     {% elif item.status == 'half_day' %}
                                         <span class="mo-badge-status mo-bs-half"><i class="bi bi-pie-chart-fill"></i> Half Day</span>
+                                    {% elif item.status == 'week_off' %}
+                                        <span class="mo-badge-status" style="background-color: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;"><i class="bi bi-calendar-minus-fill"></i> Week Off</span>
+                                    {% elif item.status == 'on_leave' %}
+                                        <span class="mo-badge-status" style="background-color: #ede9fe; color: #6d28d9; border: 1px solid #ddd6fe;"><i class="bi bi-calendar-check-fill"></i> On Leave</span>
                                     {% else %}
                                         <span class="mo-badge-status mo-bs-absent"><i class="bi bi-x-circle-fill"></i> Absent</span>
                                     {% endif %}

@@ -13,11 +13,12 @@ from django.utils import timezone
 from django.contrib import messages
 from django.http import JsonResponse, HttpResponse, Http404
 from django.core.files.base import ContentFile
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Min, Q, Sum, Value
+from django.db.models.functions import Coalesce
 from django.conf import settings
 from users.models import User
 from core.models import Branch
-from .models import Attendance, LeaveRequest, PermissionRequest, SalaryConfig, MonthlyPayroll, GlobalPermissionPolicy, AttendanceAuditLog
+from .models import Attendance, LeaveRequest, PermissionRequest, SalaryConfig, MonthlyPayroll, GlobalPermissionPolicy, AttendanceAuditLog, SalaryAdvance
 import datetime
 import calendar
 from decimal import Decimal
@@ -125,20 +126,24 @@ def attendance_dashboard(request):
             
         total_staff_count = branch_users.count()
         
-        # Today's checkins
+        # Today's checkins (single aggregate query instead of 4 separate COUNT queries)
         today_records = Attendance.objects.filter(date=today)
         if not is_owner(request.user):
             today_records = today_records.filter(
                 Q(branch__in=branches) | Q(user__branches__in=branches) | Q(user__active_branch__in=branches)
             ).distinct()
             
-        checked_in_count = today_records.filter(check_in__isnull=False).count()
-        late_count = today_records.filter(status='late').count()
-        half_day_count = today_records.filter(status='half_day').count()
-        leave_count = today_records.filter(status='on_leave').count()
-        absent_count = total_staff_count - (checked_in_count + leave_count)
-        if absent_count < 0:
-            absent_count = 0
+        today_stats = today_records.aggregate(
+            checked_in_cnt=Count('id', filter=Q(check_in__isnull=False)),
+            late_cnt=Count('id', filter=Q(status='late')),
+            half_day_cnt=Count('id', filter=Q(status='half_day')),
+            leave_cnt=Count('id', filter=Q(status='on_leave')),
+        )
+        checked_in_count = today_stats['checked_in_cnt'] or 0
+        late_count = today_stats['late_cnt'] or 0
+        half_day_count = today_stats['half_day_cnt'] or 0
+        leave_count = today_stats['leave_cnt'] or 0
+        absent_count = max(0, total_staff_count - (checked_in_count + leave_count))
             
         # Pending approvals - ONLY FOR ADMIN (OWNER)
         pending_leaves = LeaveRequest.objects.none()
@@ -182,8 +187,15 @@ def attendance_dashboard(request):
         if absent_cnt < 0:
             absent_cnt = 0
             
-        # Recent personal payslips
-        payslips = MonthlyPayroll.objects.filter(user=request.user).order_by('-year', '-month')[:6]
+        # Recent personal payslips (only valid periods from joining up to current month)
+        start_y, start_m = _get_user_payroll_start_period(request.user)
+        payslips = MonthlyPayroll.objects.filter(
+            user=request.user
+        ).filter(
+            Q(year__lt=today.year) | Q(year=today.year, month__lte=today.month)
+        ).filter(
+            Q(year__gt=start_y) | Q(year=start_y, month__gte=start_m)
+        ).order_by('-year', '-month')[:6]
         
         # Salary config
         sal_config = SalaryConfig.objects.filter(user=request.user).first()
@@ -488,6 +500,7 @@ def permission_list(request):
         'max_permissions': max_permissions,
         'max_hours': max_hours,
         'permissions_used_this_month': permissions_used_this_month,
+        'today_date_str': today_date.strftime('%Y-%m-%d'),
         'current_month_start': current_month_start,
         'current_month_end': current_month_end,
         'current_month_name': current_month_name,
@@ -564,8 +577,9 @@ def permission_request(request):
             start_time = datetime.datetime.strptime(start_time_str, '%H:%M').time()
             end_time = datetime.datetime.strptime(end_time_str, '%H:%M').time()
             
-            # 0. Validate that date is within current month
-            today_date = timezone.localdate()
+            # 0. Validate that date is within current month and not in the past
+            now_local = timezone.localtime()
+            today_date = now_local.date()
             if date_val.year != today_date.year or date_val.month != today_date.month:
                 messages.error(
                     request,
@@ -573,9 +587,24 @@ def permission_request(request):
                 )
                 return redirect('attendance:permission_list')
 
-            # 1. Calculate duration and validate hourly limit
+            if date_val < today_date:
+                messages.error(
+                    request,
+                    'The time is already passed. Need to select from the present and future time only.'
+                )
+                return redirect('attendance:permission_list')
+
+            # 1. Calculate duration and validate start time & hourly limit
             start_dt = datetime.datetime.combine(date_val, start_time)
             end_dt = datetime.datetime.combine(date_val, end_time)
+            start_dt_aware = timezone.make_aware(start_dt, timezone.get_current_timezone())
+            if start_dt_aware < now_local.replace(second=0, microsecond=0):
+                messages.error(
+                    request,
+                    'The time is already passed. Need to select from the present and future time only.'
+                )
+                return redirect('attendance:permission_list')
+
             if end_dt <= start_dt:
                 messages.error(request, 'Failed to submit request: End time must be after start time.')
                 return redirect('attendance:permission_list')
@@ -700,7 +729,7 @@ def attendance_reports(request):
     elif status_filter == 'inactive':
         users = users.filter(is_active=False)
 
-    users = users.prefetch_related('branches').order_by('-is_active', 'employee_id', 'username')
+    users = users.order_by('-is_active', 'employee_id', 'username')
         
     # Filters for detailed list logs
     selected_branch = request.GET.get('branch', '')
@@ -780,6 +809,7 @@ def attendance_reports(request):
     day_numbers = list(range(1, days_in_month + 1))
     
     # Filter users based on selected branch/user if any
+    is_grid_csv = request.GET.get('export') == 'grid_csv'
     grid_users_qs = users.order_by('employee_id', 'username')
     if selected_branch:
         grid_users_qs = grid_users_qs.filter(
@@ -788,26 +818,36 @@ def attendance_reports(request):
     if selected_user:
         grid_users_qs = grid_users_qs.filter(id=selected_user)
 
-    # Grid HTML Pagination (10 staff members per page)
-    grid_paginator = Paginator(grid_users_qs, 10)
-    grid_page_number = request.GET.get('grid_page', 1)
-    grid_page_obj = grid_paginator.get_page(grid_page_number)
-
-    # If exporting grid CSV, use full dataset; otherwise use paginated page
-    if request.GET.get('export') == 'grid_csv':
+    if is_grid_csv:
+        grid_users_qs = grid_users_qs.only(
+            'id', 'username', 'first_name', 'last_name', 'employee_id',
+            'shift_start_time', 'shift_end_time', 'date_of_joining',
+            'monthly_off_count', 'role', 'dashboard_access', 'is_superuser'
+        ).prefetch_related('branches')
         grid_users = list(grid_users_qs)
+        grid_page_obj = None
     else:
+        grid_users_qs = grid_users_qs.only(
+            'id', 'username', 'first_name', 'last_name', 'employee_id',
+            'shift_start_time', 'shift_end_time', 'date_of_joining',
+            'monthly_off_count'
+        )
+        # Grid HTML Pagination (10 staff members per page)
+        grid_paginator = Paginator(grid_users_qs, 10)
+        grid_page_number = request.GET.get('grid_page', 1)
+        grid_page_obj = grid_paginator.get_page(grid_page_number)
         grid_users = list(grid_page_obj.object_list)
 
     grid_users.sort(key=lambda u: (u.employee_id or '', u.username or ''))
     grid_user_ids = [u.id for u in grid_users]
 
-    # Bulk fetch ALL Attendance records for this grid month
+    # Bulk fetch ALL Attendance records for this grid month (index-friendly date range)
+    month_start = datetime.date(grid_year, grid_month, 1)
+    month_end = datetime.date(grid_year, grid_month, days_in_month)
     all_grid_atts = Attendance.objects.filter(
         user_id__in=grid_user_ids,
-        date__year=grid_year,
-        date__month=grid_month
-    )
+        date__range=(month_start, month_end)
+    ).only('id', 'user_id', 'date', 'status', 'notes', 'check_in', 'check_out')
     atts_dict = {(att.user_id, att.date.day): att for att in all_grid_atts}
 
     all_grid_leaves = []
@@ -833,18 +873,26 @@ def attendance_reports(request):
             notes = ''
             
             att = atts_dict.get((u.id, d))
+            check_in_str = ''
+            check_out_str = ''
             if att:
                 status = att.status
                 rec_id = att.id
                 notes = att.notes or ''
-                if status == 'present': p_cnt += 1
+                if att.check_in:
+                    check_in_str = timezone.localtime(att.check_in).strftime('%H:%M')
+                if att.check_out:
+                    check_out_str = timezone.localtime(att.check_out).strftime('%H:%M')
+                if status in ['present', 'checked_in']: p_cnt += 1
                 elif status == 'late': l_cnt += 1
                 elif status == 'half_day': h_cnt += 1
                 elif status == 'on_leave': lv_cnt += 1
                 elif status == 'week_off': wo_cnt += 1
                 elif status == 'absent': a_cnt += 1
             else:
-                if d_date > today:
+                if u.date_of_joining and d_date < u.date_of_joining:
+                    status = 'not_joined'
+                elif d_date > today:
                     status = 'future'
                 else:
                     leave_match = next((reason for sdate, edate, reason in user_leaves if sdate <= d_date <= edate), None)
@@ -860,7 +908,9 @@ def attendance_reports(request):
                 'day': d,
                 'status': status,
                 'record_id': rec_id,
-                'notes': notes
+                'notes': notes,
+                'check_in_time': check_in_str,
+                'check_out_time': check_out_str,
             })
             
         grid_data.append({
@@ -891,7 +941,9 @@ def attendance_reports(request):
             'late': 'L',
             'half_day': 'H',
             'on_leave': 'V',
+            'week_off': 'WO',
             'absent': 'A',
+            'not_joined': 'N/A',
             'future': '-'
         }
         
@@ -901,11 +953,12 @@ def attendance_reports(request):
         for item in grid_data:
             u = item['user']
             emp_name = f"{u.first_name} {u.last_name}".strip() or u.username
-            u_b_cnt = u.branches.count()
+            user_branches = list(u.branches.all())
+            u_b_cnt = len(user_branches)
             if getattr(u, 'has_all_branches', False) or u.is_owner() or u.role in ['owner', 'admin', 'regional_manager'] or getattr(u, 'dashboard_access', '') in ['owner', 'regional_manager'] or (total_branches_count > 0 and u_b_cnt >= total_branches_count):
                 branches_str = "All Branches"
             elif u_b_cnt > 0:
-                branches_str = ", ".join([b.name for b in u.branches.all()])
+                branches_str = ", ".join([b.name for b in user_branches])
             else:
                 branches_str = "-"
             
@@ -1002,7 +1055,7 @@ def attendance_reports(request):
         'page_obj': page_obj,  # paginated page object
         'audit_page_obj': audit_page_obj, # paginated audit logs object
         'branches': branches,
-        'users': users,
+        'users': list(users.values('id', 'username', 'is_active')),
         'selected_branch': selected_branch,
         'selected_user': selected_user,
         'status_filter': status_filter,
@@ -1018,7 +1071,7 @@ def attendance_reports(request):
         'grid_month': grid_month,
         'grid_year': grid_year,
         'months': range(1, 13),
-        'years': range(today.year - 2, today.year + 2),
+        'years': range(today.year - 2, today.year + 1),
         'is_owner': is_owner(request.user),
     }
     return render(request, 'attendance/reports.html', context)
@@ -1145,10 +1198,12 @@ def salary_list(request):
     elif status_filter == 'inactive':
         users = users.filter(is_active=False)
 
-    existing_config_user_ids = set(SalaryConfig.objects.values_list('user_id', flat=True))
-    missing_users = [u for u in users if u.id not in existing_config_user_ids]
-    if missing_users:
-        SalaryConfig.objects.bulk_create([SalaryConfig(user=u, monthly_base_salary=Decimal('0.00')) for u in missing_users])
+    missing_user_ids = list(users.filter(salary_config__isnull=True).values_list('id', flat=True))
+    if missing_user_ids:
+        SalaryConfig.objects.bulk_create([
+            SalaryConfig(user_id=uid, monthly_base_salary=Decimal('0.00'))
+            for uid in missing_user_ids
+        ])
         
     q_staff = request.GET.get('q_staff', '').strip()
     branch_staff = request.GET.get('branch_staff', '').strip()
@@ -1156,9 +1211,9 @@ def salary_list(request):
     if q_staff:
         users = users.filter(Q(username__icontains=q_staff) | Q(employee_id__icontains=q_staff) | Q(first_name__icontains=q_staff) | Q(last_name__icontains=q_staff))
     if branch_staff:
-        users = users.filter(branches__id=branch_staff)
+        users = users.filter(branches__id=branch_staff).distinct()
         
-    users = users.distinct().select_related('salary_config', 'active_branch').prefetch_related('branches').order_by('-is_active', 'employee_id', 'username')
+    users = users.select_related('salary_config', 'active_branch').prefetch_related('branches').order_by('-is_active', 'employee_id', 'username')
     
     from django.core.paginator import Paginator
     paginator = Paginator(users, 10)
@@ -1179,7 +1234,7 @@ def salary_list(request):
         'status_filter': status_filter,
         'selected_branch_id': branch_staff,
         'months': range(1, 13),
-        'years': range(today.year - 2, today.year + 2),
+        'years': range(today.year - 2, today.year + 1),
         'current_month': today.month,
         'current_year': today.year,
         'global_policy': global_policy,
@@ -1187,15 +1242,78 @@ def salary_list(request):
     return render(request, 'attendance/payroll.html', context)
 
 
-def ensure_monthly_payrolls(month, year, request_user=None, force_recalculate=False):
+def _get_user_payroll_start_period(user):
+    """
+    Returns (start_year, start_month) for the earliest valid payroll period for a user.
+    Uses date_of_joining when set; otherwise falls back to the earliest of
+    date_joined and the user's first recorded Attendance date.
+    """
+    today = timezone.localdate()
+    if user.date_of_joining:
+        return (user.date_of_joining.year, user.date_of_joining.month)
+    candidates = []
+    if user.date_joined:
+        candidates.append(timezone.localtime(user.date_joined).date())
+    first_att_date = Attendance.objects.filter(user=user).order_by('date').values_list('date', flat=True).first()
+    if first_att_date:
+        candidates.append(first_att_date)
+    if candidates:
+        earliest = min(candidates)
+        return (earliest.year, earliest.month)
+    return (today.year, today.month)
+
+
+def ensure_monthly_payrolls(month, year, request_user=None, force_recalculate=False, target_user_id=None):
+    today = timezone.localdate()
+    # Never auto-generate or recalculate payslips for future months/years
+    if (year, month) > (today.year, today.month):
+        return
+
+    user_qs = User.objects.filter(is_active=True)
+    if target_user_id is not None:
+        user_qs = user_qs.filter(id=target_user_id)
+
     if force_recalculate:
         # Process users whose payroll is missing or still in 'draft'
-        paid_user_ids = set(MonthlyPayroll.objects.filter(month=month, year=year, status='paid').values_list('user_id', flat=True))
-        users_to_process = list(User.objects.filter(is_active=True).exclude(id__in=paid_user_ids).order_by('username'))
+        user_qs = user_qs.exclude(
+            payrolls__month=month, payrolls__year=year, payrolls__status='paid'
+        )
     else:
-        existing_user_ids = set(MonthlyPayroll.objects.filter(month=month, year=year).values_list('user_id', flat=True))
-        users_to_process = list(User.objects.filter(is_active=True).exclude(id__in=existing_user_ids).order_by('username'))
+        user_qs = user_qs.exclude(
+            payrolls__month=month, payrolls__year=year
+        )
 
+    users_to_process = list(
+        user_qs.only('id', 'username', 'date_of_joining', 'date_joined', 'monthly_off_count').order_by('id')
+    )
+
+    if not users_to_process:
+        return
+
+    # Skip users who had not joined yet in (year, month)
+    proc_candidate_ids = [u.id for u in users_to_process]
+    first_att_by_user = {
+        row['user_id']: row['min_date']
+        for row in Attendance.objects.filter(user_id__in=proc_candidate_ids)
+        .values('user_id')
+        .annotate(min_date=Min('date'))
+    }
+    eligible_users = []
+    for u in users_to_process:
+        if u.date_of_joining:
+            start_period = (u.date_of_joining.year, u.date_of_joining.month)
+        else:
+            cands = []
+            if u.date_joined:
+                cands.append(timezone.localtime(u.date_joined).date())
+            if u.id in first_att_by_user and first_att_by_user[u.id]:
+                cands.append(first_att_by_user[u.id])
+            earliest = min(cands) if cands else today
+            start_period = (earliest.year, earliest.month)
+        if (year, month) >= start_period:
+            eligible_users.append(u)
+
+    users_to_process = eligible_users
     if not users_to_process:
         return
 
@@ -1334,10 +1452,12 @@ def pay_slips_view(request):
     selected_month = int(request.GET.get('month', today.month))
     selected_year = int(request.GET.get('year', today.year))
     
-    # Auto-ensure monthly payroll records exist for missing active users
-    ensure_monthly_payrolls(selected_month, selected_year, request.user, force_recalculate=False)
-    
-    raw_month_payrolls = MonthlyPayroll.objects.filter(month=selected_month, year=selected_year, user__is_active=True).select_related('user')
+    # Auto-ensure monthly payroll records exist for missing active users (never for future periods)
+    if (selected_year, selected_month) <= (today.year, today.month):
+        ensure_monthly_payrolls(selected_month, selected_year, request.user, force_recalculate=False)
+        raw_month_payrolls = MonthlyPayroll.objects.filter(month=selected_month, year=selected_year, user__is_active=True).select_related('user')
+    else:
+        raw_month_payrolls = MonthlyPayroll.objects.none()
     
     aggs = raw_month_payrolls.aggregate(
         base=Sum('base_salary'),
@@ -1367,11 +1487,11 @@ def pay_slips_view(request):
             Q(user__last_name__icontains=q_payroll)
         )
     if branch_payroll:
-        payrolls = payrolls.filter(user__branches__id=branch_payroll)
+        payrolls = payrolls.filter(user__branches__id=branch_payroll).distinct()
     if status_payroll and status_payroll in ['draft', 'paid']:
         payrolls = payrolls.filter(status=status_payroll)
 
-    payrolls = payrolls.distinct().order_by('user__employee_id', 'user__username')
+    payrolls = payrolls.order_by('user__employee_id', 'user__username')
 
     # CSV Export
     if request.GET.get('export') == 'csv':
@@ -1409,15 +1529,37 @@ def pay_slips_view(request):
     page_number = request.GET.get('page', 1)
     page_obj = paginator.get_page(page_number)
 
+    # Attach same-month internal advance & balance payout for UI display only (official pay slip stays untouched)
+    page_payrolls = list(page_obj.object_list)
+    page_user_ids = [p.user_id for p in page_payrolls]
+    adv_map = {
+        row['user_id']: (row['total'] or Decimal('0.00'))
+        for row in SalaryAdvance.objects.filter(
+            user_id__in=page_user_ids,
+            month=selected_month,
+            year=selected_year
+        ).values('user_id').annotate(total=Sum('amount'))
+    } if page_user_ids else {}
+    for p in page_payrolls:
+        adv_amt = adv_map.get(p.user_id, Decimal('0.00'))
+        p.advance_amount = adv_amt
+        p.balance_payout = max(Decimal('0.00'), p.net_salary - adv_amt)
+
+    total_advances_month = SalaryAdvance.objects.filter(
+        month=selected_month,
+        year=selected_year,
+        user__is_active=True
+    ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+
     branches = Branch.objects.all().order_by('name')
     
     context = {
         'page_obj': page_obj,
-        'payrolls': page_obj.object_list,
+        'payrolls': page_payrolls,
         'selected_month': selected_month,
         'selected_year': selected_year,
         'months': range(1, 13),
-        'years': range(today.year - 2, today.year + 2),
+        'years': range(today.year - 2, today.year + 1),
         'branches': branches,
         'q_payroll': q_payroll,
         'branch_payroll': branch_payroll,
@@ -1425,6 +1567,7 @@ def pay_slips_view(request):
         'total_base': total_base,
         'total_deductions': total_deductions,
         'total_net': total_net,
+        'total_advances_month': total_advances_month,
         'paid_count': paid_count,
         'draft_count': draft_count,
         'total_staff_payrolls': paginator.count,
@@ -1439,21 +1582,32 @@ def salary_config_view(request, user_id):
         
     user_obj = get_object_or_404(User, pk=user_id)
     config, created = SalaryConfig.objects.get_or_create(user=user_obj)
+    global_policy = GlobalPermissionPolicy.get_policy()
+    today = timezone.localdate()
+    days_in_month = calendar.monthrange(today.year, today.month)[1]
     
     if request.method == 'POST':
         try:
-            base = request.POST.get('monthly_base_salary', '0')
-            config.monthly_base_salary = Decimal(base)
+            base = Decimal(request.POST.get('monthly_base_salary', '0') or '0')
+            config.monthly_base_salary = base
+            lop_rate, late_rate, _ = config.get_dynamic_rates(today.year, today.month)
+            config.lop_deduction_amount = lop_rate
+            config.late_deduction_amount = late_rate
             config.save()
             
             messages.success(request, f'Monthly Base Salary updated for {user_obj.username}.')
             return redirect('attendance:payroll_list')
         except (ValueError, TypeError, Exception) as e:
             messages.error(request, f'Failed to update configuration: {e}')
-        
+
+    lop_rate, late_rate, _ = config.get_dynamic_rates(today.year, today.month)
     context = {
         'employee': user_obj,
         'config': config,
+        'global_policy': global_policy,
+        'days_in_month': days_in_month,
+        'lop_rate': lop_rate,
+        'late_rate': late_rate,
     }
     return render(request, 'attendance/salary_config.html', context)
 
@@ -1467,6 +1621,10 @@ def generate_payroll(request):
         try:
             month = int(request.POST.get('month'))
             year = int(request.POST.get('year'))
+            today = timezone.localdate()
+            if (year, month) > (today.year, today.month):
+                messages.error(request, "Cannot generate payroll for a future month.")
+                return redirect('attendance:pay_slips')
             
             ensure_monthly_payrolls(month, year, request.user, force_recalculate=True)
             
@@ -1488,6 +1646,13 @@ def mark_payroll_paid(request, payroll_id):
     payroll = get_object_or_404(MonthlyPayroll, pk=payroll_id)
     payroll.status = 'paid'
     payroll.save()
+    # Settle all pending advances for this employee in this same month
+    SalaryAdvance.objects.filter(
+        user=payroll.user,
+        month=payroll.month,
+        year=payroll.year,
+        status='pending'
+    ).update(status='settled', settled_by=request.user, settled_at=timezone.now())
     messages.success(request, f"Salary of Rs.{payroll.net_salary} for {payroll.user.username} marked as PAID.")
     return redirect(f"{reverse('attendance:pay_slips')}?month={payroll.month}&year={payroll.year}")
 
@@ -1501,17 +1666,261 @@ def mark_all_payrolls_paid(request):
         month = request.POST.get('month')
         year = request.POST.get('year')
         if month and year:
-            updated_count = MonthlyPayroll.objects.filter(
+            draft_qs = MonthlyPayroll.objects.filter(
                 month=month,
                 year=year,
                 user__is_active=True,
                 status='draft'
-            ).update(status='paid')
+            )
+            paid_user_ids = list(draft_qs.values_list('user_id', flat=True))
+            updated_count = draft_qs.update(status='paid')
+            if paid_user_ids:
+                SalaryAdvance.objects.filter(
+                    user_id__in=paid_user_ids,
+                    month=month,
+                    year=year,
+                    status='pending'
+                ).update(status='settled', settled_by=request.user, settled_at=timezone.now())
             
             messages.success(request, f"Successfully marked all {updated_count} draft pay slips as PAID for {month}/{year}.")
             return redirect(f"{reverse('attendance:pay_slips')}?month={month}&year={year}")
             
     return redirect('attendance:pay_slips')
+
+
+# --- Salary Advance Views (Same-Month Settlement, Internal UI Only — Not on Official Pay Slip) ---
+
+@login_required
+def salary_advance_list(request):
+    if not is_owner(request.user):
+        messages.error(request, 'Unauthorized access.')
+        return redirect('attendance:dashboard')
+
+    today = timezone.localdate()
+    selected_month = int(request.GET.get('month', today.month))
+    selected_year = int(request.GET.get('year', today.year))
+    if (selected_year, selected_month) > (today.year, today.month):
+        selected_month, selected_year = today.month, today.year
+
+    q_adv = request.GET.get('q_adv', '').strip()
+    branch_adv = request.GET.get('branch_adv', '').strip()
+    status_adv = request.GET.get('status_adv', '').strip()
+
+    advances_qs = SalaryAdvance.objects.filter(
+        month=selected_month,
+        year=selected_year
+    ).select_related('user', 'user__active_branch', 'created_by', 'settled_by').prefetch_related('user__branches')
+
+    aggs = advances_qs.aggregate(
+        total=Sum('amount'),
+        pending=Sum('amount', filter=Q(status='pending')),
+        settled=Sum('amount', filter=Q(status='settled')),
+        cnt=Count('id')
+    )
+
+    if q_adv:
+        advances_qs = advances_qs.filter(
+            Q(user__username__icontains=q_adv) |
+            Q(user__employee_id__icontains=q_adv) |
+            Q(user__first_name__icontains=q_adv) |
+            Q(user__last_name__icontains=q_adv)
+        )
+    if branch_adv:
+        advances_qs = advances_qs.filter(
+            Q(user__branches__id=branch_adv) | Q(user__active_branch__id=branch_adv)
+        ).distinct()
+    if status_adv in ('pending', 'settled'):
+        advances_qs = advances_qs.filter(status=status_adv)
+
+    advances_qs = advances_qs.order_by('-date_given', '-created_at')
+
+    from django.core.paginator import Paginator
+    paginator = Paginator(advances_qs, 15)
+    page_obj = paginator.get_page(request.GET.get('page', 1))
+
+    # Active staff list & their same-month advance eligibility metadata for live searchable picker
+    active_staff = list(
+        User.objects.filter(is_active=True)
+        .values(
+            'id', 'username', 'first_name', 'last_name', 'employee_id',
+            'active_branch__name', 'salary_config__monthly_base_salary'
+        )
+        .order_by('employee_id', 'username')
+    )
+    month_adv_totals = {
+        row['user_id']: (row['total'] or Decimal('0.00'))
+        for row in SalaryAdvance.objects.filter(
+            month=selected_month,
+            year=selected_year,
+            user__is_active=True
+        ).values('user_id').annotate(total=Sum('amount'))
+    }
+    paid_month_user_ids = set(
+        MonthlyPayroll.objects.filter(
+            month=selected_month,
+            year=selected_year,
+            status='paid',
+            user__is_active=True
+        ).values_list('user_id', flat=True)
+    )
+    staff_advance_info = {}
+    staff_directory = []
+    for u in active_staff:
+        uid = u['id']
+        full_name = f"{u['first_name'] or ''} {u['last_name'] or ''}".strip() or u['username']
+        base_sal = u['salary_config__monthly_base_salary'] or Decimal('0.00')
+        taken = month_adv_totals.get(uid, Decimal('0.00'))
+        remaining = max(Decimal('0.00'), base_sal - taken)
+        is_paid = uid in paid_month_user_ids
+        staff_advance_info[str(uid)] = {
+            'base_salary': float(base_sal),
+            'already_taken': float(taken),
+            'remaining': float(remaining),
+            'is_paid': is_paid,
+        }
+        staff_directory.append({
+            'id': uid,
+            'name': full_name,
+            'username': u['username'] or '',
+            'emp_id': u['employee_id'] or '',
+            'branch': u['active_branch__name'] or '',
+            'base_salary': float(base_sal),
+            'already_taken': float(taken),
+            'remaining': float(remaining),
+            'is_paid': is_paid,
+        })
+
+    branches = Branch.objects.all().order_by('name')
+    context = {
+        'page_obj': page_obj,
+        'advances': page_obj.object_list,
+        'active_staff': active_staff,
+        'staff_advance_info_json': json.dumps(staff_advance_info),
+        'staff_directory_json': json.dumps(staff_directory),
+        'branches': branches,
+        'selected_month': selected_month,
+        'selected_year': selected_year,
+        'selected_month_name': calendar.month_name[selected_month],
+        'today_date_str': today.strftime('%Y-%m-%d'),
+        'months': range(1, 13),
+        'years': range(today.year - 2, today.year + 1),
+        'q_adv': q_adv,
+        'branch_adv': branch_adv,
+        'status_adv': status_adv,
+        'total_given': aggs['total'] or Decimal('0.00'),
+        'total_pending': aggs['pending'] or Decimal('0.00'),
+        'total_settled': aggs['settled'] or Decimal('0.00'),
+        'total_count': aggs['cnt'] or 0,
+    }
+    return render(request, 'attendance/salary_advances.html', context)
+
+
+@login_required
+def salary_advance_create(request):
+    if not is_owner(request.user):
+        messages.error(request, 'Unauthorized access.')
+        return redirect('attendance:dashboard')
+
+    if request.method == 'POST':
+        today = timezone.localdate()
+        try:
+            user_id = request.POST.get('user_id')
+            month = int(request.POST.get('month', today.month))
+            year = int(request.POST.get('year', today.year))
+            amount = Decimal(request.POST.get('amount', '0') or '0').quantize(Decimal('0.01'))
+            date_given_str = request.POST.get('date_given', today.strftime('%Y-%m-%d'))
+            payment_mode = request.POST.get('payment_mode', 'cash')
+            notes = request.POST.get('notes', '').strip()
+
+            redirect_url = f"{reverse('attendance:salary_advance_list')}?month={month}&year={year}"
+
+            if (year, month) > (today.year, today.month):
+                messages.error(request, 'Cannot record a salary advance for a future month.')
+                return redirect('attendance:salary_advance_list')
+
+            if amount <= 0:
+                messages.error(request, 'Advance amount must be greater than Rs. 0.')
+                return redirect(redirect_url)
+
+            if payment_mode not in ('cash', 'upi', 'bank'):
+                payment_mode = 'cash'
+
+            target_user = get_object_or_404(User, pk=user_id, is_active=True)
+            date_given = datetime.datetime.strptime(date_given_str, '%Y-%m-%d').date()
+
+            # Block if this month's payroll is already marked PAID for this employee
+            if MonthlyPayroll.objects.filter(user=target_user, month=month, year=year, status='paid').exists():
+                messages.error(
+                    request,
+                    f"Payroll for {calendar.month_name[month]} {year} is already marked PAID for {target_user.username}. Advances must be recorded before settlement."
+                )
+                return redirect(redirect_url)
+
+            # Enforce strict same-month salary cap (no carry-forward to next month)
+            sal_config = SalaryConfig.objects.filter(user=target_user).first()
+            base_salary = sal_config.monthly_base_salary if sal_config else Decimal('0.00')
+            if base_salary <= 0:
+                messages.error(
+                    request,
+                    f"Please configure Monthly Base Salary for {target_user.username} in Salary Configs before recording an advance."
+                )
+                return redirect(redirect_url)
+
+            already_taken = SalaryAdvance.objects.filter(
+                user=target_user,
+                month=month,
+                year=year
+            ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+
+            remaining_limit = max(Decimal('0.00'), base_salary - already_taken)
+            if amount > remaining_limit:
+                messages.error(
+                    request,
+                    f"Advance exceeds {calendar.month_name[month]} {year} salary limit for {target_user.username}! "
+                    f"Base Salary: Rs.{base_salary:.2f}, Already Taken: Rs.{already_taken:.2f}, Max Eligible: Rs.{remaining_limit:.2f}. "
+                    f"Advances must settle within the same month."
+                )
+                return redirect(redirect_url)
+
+            SalaryAdvance.objects.create(
+                user=target_user,
+                month=month,
+                year=year,
+                amount=amount,
+                date_given=date_given,
+                payment_mode=payment_mode,
+                notes=notes,
+                status='pending',
+                created_by=request.user
+            )
+            messages.success(
+                request,
+                f"Salary advance of Rs.{amount:.2f} recorded for {target_user.username} ({calendar.month_name[month]} {year})."
+            )
+            return redirect(redirect_url)
+        except Exception as e:
+            messages.error(request, f"Failed to record salary advance: {e}")
+
+    return redirect('attendance:salary_advance_list')
+
+
+@login_required
+def salary_advance_delete(request, pk):
+    if not is_owner(request.user):
+        messages.error(request, 'Unauthorized access.')
+        return redirect('attendance:dashboard')
+
+    adv = get_object_or_404(SalaryAdvance, pk=pk)
+    redirect_url = f"{reverse('attendance:salary_advance_list')}?month={adv.month}&year={adv.year}"
+    if request.method == 'POST':
+        if adv.status == 'settled':
+            messages.error(request, 'Cannot delete an advance that is already settled.')
+            return redirect(redirect_url)
+        uname = adv.user.username
+        amt = adv.amount
+        adv.delete()
+        messages.success(request, f"Pending advance of Rs.{amt:.2f} for {uname} deleted.")
+    return redirect(redirect_url)
 
 @login_required
 def edit_attendance_ajax(request, pk):
@@ -1529,14 +1938,36 @@ def edit_attendance_ajax(request, pk):
             check_out_time_str = data.get('check_out_time')
             
             old_status = None
+            created = False
             if pk and int(pk) > 0:
                 att = get_object_or_404(Attendance, pk=pk)
+                if att.user.date_of_joining and att.date < att.user.date_of_joining:
+                    user_name = att.user.get_full_name() or att.user.username
+                    doj_display = att.user.date_of_joining.strftime('%d %b %Y')
+                    return JsonResponse({
+                        'success': False,
+                        'message': f"Employee not joined yet (Joining Date: {doj_display}). Attendance is not applicable for {user_name} on {att.date.strftime('%d %b %Y')}."
+                    })
                 old_status = att.status
             else:
                 if not user_id or not date_str:
                     return JsonResponse({'success': False, 'message': 'User ID and Date are required for creating new attendance entries.'})
                 target_user = get_object_or_404(User, pk=user_id)
                 att_date = datetime.datetime.strptime(date_str, '%Y-%m-%d').date()
+                if target_user.date_of_joining and att_date < target_user.date_of_joining:
+                    user_name = target_user.get_full_name() or target_user.username
+                    doj_display = target_user.date_of_joining.strftime('%d %b %Y')
+                    return JsonResponse({
+                        'success': False,
+                        'message': f"Employee not joined yet (Joining Date: {doj_display}). Attendance is not applicable for {user_name} on {att_date.strftime('%d %b %Y')}."
+                    })
+                # Prevent creating an empty 'absent' row if Auto is selected with no times
+                has_raw_time = bool(check_in_time_str and str(check_in_time_str).strip()) or bool(check_out_time_str and str(check_out_time_str).strip())
+                if (not status or status == 'auto') and not has_raw_time:
+                    return JsonResponse({
+                        'success': False,
+                        'message': 'Please enter Check-In and Check-Out times for Auto calculation, or select a specific status (Present / Half Day / Week Off / Absent).'
+                    })
                 branch = target_user.active_branch or target_user.branches.first()
                 if not branch:
                     from core.models import Branch
@@ -1552,6 +1983,8 @@ def edit_attendance_ajax(request, pk):
             old_out_t_obj = timezone.localtime(att.check_out).time() if att.check_out else None
             old_in_t = timezone.localtime(att.check_in).strftime('%I:%M %p') if att.check_in else '-'
             old_out_t = timezone.localtime(att.check_out).strftime('%I:%M %p') if att.check_out else '-'
+
+            has_explicit_time_input = False
 
             # Handle Manual Check-In Time entry by Admin
             if check_in_time_str is not None:
@@ -1569,6 +2002,7 @@ def edit_attendance_ajax(request, pk):
                         
                         combined_in = datetime.datetime.combine(att.date, t_obj)
                         att.check_in = timezone.make_aware(combined_in, timezone.get_current_timezone())
+                        has_explicit_time_input = True
                     except Exception as ex:
                         pass
 
@@ -1587,9 +2021,34 @@ def edit_attendance_ajax(request, pk):
                             t_obj = datetime.datetime.strptime(time_clean, '%H:%M').time()
                         
                         combined_out = datetime.datetime.combine(att.date, t_obj)
-                        att.check_out = timezone.make_aware(combined_out, timezone.get_current_timezone())
+                        out_dt = timezone.make_aware(combined_out, timezone.get_current_timezone())
+                        if att.check_in and out_dt < att.check_in:
+                            out_dt += datetime.timedelta(days=1)
+                        att.check_out = out_dt
+                        has_explicit_time_input = True
                     except Exception as ex:
                         pass
+
+            # If admin entered working times while status dropdown stayed on 'absent',
+            # auto-calculate status instead of discarding the entered times.
+            if status == 'absent' and has_explicit_time_input:
+                status = 'auto'
+
+            if not status or status == 'auto':
+                if not att.check_in and not att.check_out:
+                    if created:
+                        att.delete()
+                    return JsonResponse({
+                        'success': False,
+                        'message': 'Please enter Check-In and Check-Out times for Auto calculation, or select a specific status (Present / Half Day / Week Off / Absent).'
+                    })
+                if att.check_in and att.check_out and att.check_in == att.check_out:
+                    if created:
+                        att.delete()
+                    return JsonResponse({
+                        'success': False,
+                        'message': 'Check-Out time must be after Check-In time.'
+                    })
 
             if status and status != 'auto':
                 if status == 'week_off' and old_status != 'week_off':
@@ -1622,6 +2081,8 @@ def edit_attendance_ajax(request, pk):
                     combined_in = datetime.datetime.combine(att.date, shift_in)
                     att.check_in = timezone.make_aware(combined_in, timezone.get_current_timezone())
                     combined_out = datetime.datetime.combine(att.date, shift_out)
+                    if combined_out <= combined_in:
+                        combined_out += datetime.timedelta(days=1)
                     att.check_out = timezone.make_aware(combined_out, timezone.get_current_timezone())
                 elif status == 'half_day' and not att.check_in:
                     combined_in = datetime.datetime.combine(att.date, shift_in)
@@ -1629,6 +2090,8 @@ def edit_attendance_ajax(request, pk):
                     half_out_mins = in_mins + ((out_mins - in_mins) // 2)
                     half_out_time = datetime.time((half_out_mins // 60) % 24, half_out_mins % 60)
                     combined_out = datetime.datetime.combine(att.date, half_out_time)
+                    if combined_out <= combined_in:
+                        combined_out += datetime.timedelta(days=1)
                     att.check_out = timezone.make_aware(combined_out, timezone.get_current_timezone())
                 elif status in ['absent', 'week_off', 'on_leave']:
                     att.check_in = None
@@ -1640,7 +2103,7 @@ def edit_attendance_ajax(request, pk):
             if notes:
                 att.notes = notes
             att.save()
-            ensure_monthly_payrolls(att.date.month, att.date.year, request.user, force_recalculate=True)
+            ensure_monthly_payrolls(att.date.month, att.date.year, request.user, force_recalculate=True, target_user_id=att.user_id)
 
             new_in_t = timezone.localtime(att.check_in).time() if att.check_in else None
             new_out_t = timezone.localtime(att.check_out).time() if att.check_out else None
@@ -1672,36 +2135,32 @@ def my_summary_view(request):
     today = timezone.localdate()
     month = int(request.GET.get('month', today.month))
     year = int(request.GET.get('year', today.year))
+
+    start_year, start_month = _get_user_payroll_start_period(request.user)
     
-    # Auto-ensure monthly payroll is calculated so user can see personal payslips summary
-    ensure_monthly_payrolls(month, year, request.user, force_recalculate=False)
+    # Only auto-ensure monthly payroll for this single user for valid non-future periods on/after joining
+    if (start_year, start_month) <= (year, month) <= (today.year, today.month):
+        ensure_monthly_payrolls(month, year, request.user, force_recalculate=False, target_user_id=request.user.id)
 
     # Calculate days in month
     days_in_month = calendar.monthrange(year, month)[1]
     day_numbers = list(range(1, days_in_month + 1))
     
-    # Fetch all records for the logged-in user in this month
-    records = Attendance.objects.filter(
+    # Fetch all records for the logged-in user in this month (single query; compile counts in Python)
+    records = list(Attendance.objects.filter(
         user=request.user,
         date__year=year,
         date__month=month
-    ).order_by('date')
+    ).order_by('date'))
     
     records_by_day = {r.date.day: r for r in records}
     
-    # Compile stats
-    present_cnt = records.filter(Q(status='present') | Q(status='checked_in')).count()
-    late_cnt = records.filter(status='late').count()
-    half_day_cnt = records.filter(status='half_day').count()
+    # Compile stats in memory (saves 3 extra COUNT queries)
+    present_cnt = sum(1 for r in records if r.status in ('present', 'checked_in'))
+    late_cnt = sum(1 for r in records if r.status == 'late')
+    half_day_cnt = sum(1 for r in records if r.status == 'half_day')
     leave_cnt = 0
     
-    total_days_passed = today.day if (today.month == month and today.year == year) else days_in_month
-    recorded_days = records.count()
-    
-    absent_cnt = total_days_passed - recorded_days
-    if absent_cnt < 0:
-        absent_cnt = 0
-        
     # Build day list
     day_list = []
     for d in day_numbers:
@@ -1710,7 +2169,9 @@ def my_summary_view(request):
         status = rec.status if rec else ''
         
         if not rec:
-            if d_date > today:
+            if request.user.date_of_joining and d_date < request.user.date_of_joining:
+                status = 'not_joined'
+            elif d_date > today:
                 status = 'future'
             else:
                 status = 'absent'
@@ -1721,11 +2182,42 @@ def my_summary_view(request):
             'record': rec,
             'status': status
         })
+
+    absent_cnt = sum(1 for item in day_list if item['status'] == 'absent')
         
-    # Personal payslips
-    payslips = MonthlyPayroll.objects.filter(user=request.user).order_by('-year', '-month')[:12]
+    # Personal payslips: only show valid periods from user's joining/start month up to current month (no future or pre-joining payslips)
+    payslips = MonthlyPayroll.objects.filter(
+        user=request.user
+    ).filter(
+        Q(year__lt=today.year) | Q(year=today.year, month__lte=today.month)
+    ).filter(
+        Q(year__gt=start_year) | Q(year=start_year, month__gte=start_month)
+    ).order_by('-year', '-month')[:12]
     sal_config = SalaryConfig.objects.filter(user=request.user).first()
+    global_policy = GlobalPermissionPolicy.get_policy()
+    if sal_config:
+        effective_lop_rate, effective_late_rate, _ = sal_config.get_dynamic_rates(year, month)
+    else:
+        effective_lop_rate, effective_late_rate = Decimal('0.00'), Decimal('0.00')
+
+    # Same-month salary advances for My Summary UI only (never shown on Official Pay Slip)
+    my_advances = SalaryAdvance.objects.filter(
+        user=request.user,
+        month=month,
+        year=year
+    ).order_by('-date_given', '-created_at')
+    my_advance_total = my_advances.aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
+    selected_month_payroll = MonthlyPayroll.objects.filter(
+        user=request.user,
+        month=month,
+        year=year
+    ).first()
+    my_balance_payout = (
+        max(Decimal('0.00'), selected_month_payroll.net_salary - my_advance_total)
+        if selected_month_payroll else Decimal('0.00')
+    )
     
+    min_year = min(start_year, today.year)
     context = {
         'day_list': day_list,
         'present_cnt': present_cnt,
@@ -1735,10 +2227,17 @@ def my_summary_view(request):
         'absent_cnt': absent_cnt,
         'payslips': payslips,
         'sal_config': sal_config,
+        'effective_lop_rate': effective_lop_rate,
+        'effective_late_rate': effective_late_rate,
+        'global_policy': global_policy,
+        'my_advances': my_advances,
+        'my_advance_total': my_advance_total,
+        'selected_month_payroll': selected_month_payroll,
+        'my_balance_payout': my_balance_payout,
         'selected_month': month,
         'selected_year': year,
         'months': range(1, 13),
-        'years': range(today.year - 2, today.year + 2),
+        'years': range(min_year, today.year + 1),
     }
     return render(request, 'attendance/my_summary.html', context)
 
@@ -1791,7 +2290,6 @@ def management_overview_view(request):
                 is_active=True
             ).distinct()
             
-    branch_users = branch_users.select_related('active_branch').prefetch_related('branches').order_by('employee_id', 'username')
     total_staff_count = branch_users.count()
     
     # 3. Selected Date's checkins
@@ -1820,73 +2318,87 @@ def management_overview_view(request):
         absent_count = 0
         
     # Pending approvals - ONLY FOR ADMIN (OWNER)
-    pending_leaves = LeaveRequest.objects.none()
+    pending_leaves = []
     if is_owner(request.user):
-        pending_permissions = PermissionRequest.objects.filter(status='pending').select_related('user')
+        pending_permissions_qs = PermissionRequest.objects.filter(status='pending').select_related('user')
         if selected_branch_id:
-            pending_permissions = pending_permissions.filter(
+            pending_permissions_qs = pending_permissions_qs.filter(
                 Q(user__branches__id=selected_branch_id) | Q(user__active_branch__id=selected_branch_id)
             ).distinct()
+        pending_permissions = list(pending_permissions_qs)
     else:
-        pending_permissions = PermissionRequest.objects.none()
+        pending_permissions = []
 
-    # 4. Status Filter & Search Query
+    # 4. Status Filter & Search Query (pushed into SQL before pagination)
     status_filter = request.GET.get('status', '').strip()
     q_search = request.GET.get('q', '').strip()
-        
-    # Build dictionary map of date's attendance in 1 single query
-    date_records_map = {rec.user_id: rec for rec in date_records.select_related('user', 'branch')}
-    
-    staff_today_status = []
-    for staff in branch_users:
-        rec = date_records_map.get(staff.id)
-        if rec:
-            st = rec.status
-        else:
-            if selected_date > today:
-                st = 'future'
-            else:
-                st = 'absent'
 
-        # Apply Status Filter
-        if status_filter:
-            if status_filter == 'checked_in' and not (rec and rec.check_in):
-                continue
-            elif status_filter == 'late' and st != 'late':
-                continue
-            elif status_filter == 'half_day' and st != 'half_day':
-                continue
-            elif status_filter == 'on_leave' and st != 'on_leave':
-                continue
-            elif status_filter == 'week_off' and st != 'week_off':
-                continue
-            elif status_filter == 'absent' and st != 'absent':
-                continue
+    filtered_users = branch_users
+    if q_search:
+        filtered_users = filtered_users.filter(
+            Q(username__icontains=q_search) |
+            Q(first_name__icontains=q_search) |
+            Q(last_name__icontains=q_search) |
+            Q(employee_id__icontains=q_search)
+        )
 
-        # Apply Search Filter
-        if q_search:
-            q_lower = q_search.lower()
-            name_match = (
-                q_lower in staff.username.lower() or
-                q_lower in (staff.first_name or '').lower() or
-                q_lower in (staff.last_name or '').lower() or
-                q_lower in (staff.employee_id or '').lower()
+    if status_filter:
+        if status_filter == 'checked_in':
+            filtered_users = filtered_users.filter(
+                id__in=date_records.filter(check_in__isnull=False).values('user_id')
             )
-            if not name_match:
-                continue
+        elif status_filter in ('late', 'half_day', 'on_leave', 'week_off'):
+            filtered_users = filtered_users.filter(
+                id__in=date_records.filter(status=status_filter).values('user_id')
+            )
+        elif status_filter == 'absent':
+            absent_record_uids = date_records.filter(status='absent').values('user_id')
+            if selected_date > today:
+                filtered_users = filtered_users.filter(id__in=absent_record_uids)
+            else:
+                any_record_uids = date_records.values('user_id')
+                filtered_users = filtered_users.filter(
+                    Q(id__in=absent_record_uids) |
+                    (
+                        ~Q(id__in=any_record_uids) &
+                        (Q(date_of_joining__isnull=True) | Q(date_of_joining__lte=selected_date))
+                    )
+                )
 
-        staff_today_status.append({
-            'user': staff,
-            'record': rec,
-            'status': st
-        })
-    
-    # Sort staff_today_status in ascending order based on employee_id
-    staff_today_status.sort(key=lambda x: (x['user'].employee_id or '', x['user'].username or ''))
+    filtered_users = filtered_users.annotate(
+        emp_id_sort=Coalesce('employee_id', Value(''))
+    ).order_by('emp_id_sort', 'username')
 
-    # 5. CSV Export Handler
+    def _build_staff_status_rows(staff_list, records_map):
+        rows = []
+        for staff in staff_list:
+            rec = records_map.get(staff.id)
+            if rec:
+                st = rec.status
+            else:
+                if staff.date_of_joining and selected_date < staff.date_of_joining:
+                    st = 'not_joined'
+                elif selected_date > today:
+                    st = 'future'
+                else:
+                    st = 'absent'
+            rows.append({
+                'user': staff,
+                'record': rec,
+                'status': st
+            })
+        return rows
+
+    # 5. CSV Export Handler (loads full filtered dataset only on CSV download)
     if request.GET.get('export') == 'csv':
-        import csv
+        export_users = list(filtered_users.select_related('active_branch'))
+        export_user_ids = [u.id for u in export_users]
+        date_records_map = {
+            rec.user_id: rec
+            for rec in date_records.filter(user_id__in=export_user_ids).select_related('branch')
+        }
+        staff_today_status = _build_staff_status_rows(export_users, date_records_map)
+
         response = HttpResponse(content_type='text/csv')
         response['Content-Disposition'] = f'attachment; filename="management_overview_{selected_date.strftime("%Y%m%d")}.csv"'
         writer = csv.writer(response)
@@ -1920,15 +2432,23 @@ def management_overview_view(request):
             ])
         return response
 
-    # 10-Row Server-Side Pagination for Staff Log
+    # 10-Row Server-Side SQL Pagination for Staff Log (fetches only 10 users + their attendance)
     from django.core.paginator import Paginator
-    paginator = Paginator(staff_today_status, 10)
+    paginated_users_qs = filtered_users.select_related('active_branch').prefetch_related('branches')
+    paginator = Paginator(paginated_users_qs, 10)
     page_number = request.GET.get('page', 1)
     page_obj = paginator.get_page(page_number)
+    page_users = list(page_obj.object_list)
+    page_user_ids = [u.id for u in page_users]
+    date_records_map = {
+        rec.user_id: rec
+        for rec in date_records.filter(user_id__in=page_user_ids).select_related('branch')
+    } if page_user_ids else {}
+    staff_today_status = _build_staff_status_rows(page_users, date_records_map)
         
     context = {
         'page_obj': page_obj,
-        'staff_today_status': page_obj.object_list,
+        'staff_today_status': staff_today_status,
         'today': today,
         'selected_date': selected_date,
         'selected_date_str': selected_date.strftime('%Y-%m-%d'),
@@ -1942,13 +2462,10 @@ def management_overview_view(request):
         'half_day_count': half_day_count,
         'leave_count': leave_count,
         'absent_count': absent_count,
-        'pending_leaves_count': pending_leaves.count(),
-        'pending_permissions_count': pending_permissions.count(),
+        'pending_leaves_count': 0,
+        'pending_permissions_count': len(pending_permissions),
         'pending_leaves': pending_leaves,
         'pending_permissions': pending_permissions,
-        'recent_audit_logs': AttendanceAuditLog.objects.select_related(
-            'attendance', 'attendance__user', 'attendance__branch', 'edited_by'
-        ).filter(attendance__date=selected_date).order_by('-timestamp'),
         'is_owner': is_owner(request.user),
     }
     return render(request, 'attendance/management_overview.html', context)

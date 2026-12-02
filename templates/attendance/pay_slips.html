@@ -262,6 +262,7 @@
                         <th>Basic Salary</th>
                         <th>Deductions</th>
                         <th>Net Salary</th>
+                        <th>Advance / Balance</th>
                         <th>Status</th>
                         <th class="pe-3 text-end">Actions</th>
                     </tr>
@@ -296,6 +297,14 @@
                             {% endif %}
                         </td>
                         <td class="text-success fw-bold fs-6">₹ {{ payroll.net_salary }}</td>
+                        <td>
+                            {% if payroll.advance_amount > 0 %}
+                                <div class="text-warning fw-bold" style="font-size: 0.72rem;">Adv: -₹ {{ payroll.advance_amount|floatformat:2 }}</div>
+                                <div class="text-primary fw-bold" style="font-size: 0.74rem;">Pay: ₹ {{ payroll.balance_payout|floatformat:2 }}</div>
+                            {% else %}
+                                <span class="text-muted" style="font-size: 0.72rem;">No Advance</span>
+                            {% endif %}
+                        </td>
                         <td>
                             {% if payroll.status == 'paid' %}
                                 <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background-color: #d1fae5; color: #047857; border: 1px solid #a7f3d0;"><i class="bi bi-check-circle-fill me-1"></i>Paid</span>
@@ -346,7 +355,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="7" class="text-center py-4 text-muted">
+                        <td colspan="8" class="text-center py-4 text-muted">
                             No pay slips found for {{ selected_month }}/{{ selected_year }}.<br>
                             Go to <a href="{% url 'attendance:payroll_list' %}">Salary Configs</a> to calculate payroll.
                         </td>

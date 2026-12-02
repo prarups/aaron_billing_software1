@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Attendance, LeaveRequest, PermissionRequest, SalaryConfig, MonthlyPayroll
+from .models import Attendance, LeaveRequest, PermissionRequest, SalaryConfig, MonthlyPayroll, SalaryAdvance
 
 @admin.register(Attendance)
 class AttendanceAdmin(admin.ModelAdmin):
@@ -30,3 +30,9 @@ class MonthlyPayrollAdmin(admin.ModelAdmin):
     list_display = ('user', 'month', 'year', 'base_salary', 'deductions', 'net_salary', 'status')
     list_filter = ('status', 'year', 'month')
     search_fields = ('user__username',)
+
+@admin.register(SalaryAdvance)
+class SalaryAdvanceAdmin(admin.ModelAdmin):
+    list_display = ('user', 'amount', 'month', 'year', 'date_given', 'payment_mode', 'status')
+    list_filter = ('status', 'payment_mode', 'year', 'month')
+    search_fields = ('user__username', 'user__employee_id', 'notes')
