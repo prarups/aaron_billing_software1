@@ -90,7 +90,7 @@ def auto_update_past_attendance_statuses():
             att.recalculate_status()
             updated_atts.append(att)
         if updated_atts:
-            Attendance.objects.bulk_update(updated_atts, ['status', 'total_hours', 'overtime_hours', 'check_out'])
+            Attendance.objects.bulk_update(updated_atts, ['status'])
     except Exception as e:
         logger.error(f"Error auto updating past attendance statuses: {e}")
 
@@ -1158,7 +1158,7 @@ def salary_list(request):
     if branch_staff:
         users = users.filter(branches__id=branch_staff)
         
-    users = users.distinct().select_related('salary_config').prefetch_related('branches').order_by('-is_active', 'employee_id', 'username')
+    users = users.distinct().select_related('salary_config', 'active_branch').prefetch_related('branches').order_by('-is_active', 'employee_id', 'username')
     
     from django.core.paginator import Paginator
     paginator = Paginator(users, 10)

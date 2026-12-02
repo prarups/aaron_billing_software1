@@ -131,6 +131,9 @@ class ComboGroup(models.Model):
 
     @property
     def distinct_products_count(self):
+        prefetched = getattr(self, '_prefetched_objects_cache', None)
+        if prefetched and 'products' in prefetched:
+            return len({p.barcode for p in prefetched['products']})
         return self.products.values('barcode').distinct().count()
 
     def __str__(self):

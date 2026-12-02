@@ -574,7 +574,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // Initial run
     handleToggles();
 
-    // Prevent submission if no branch is selected
+    // Prevent submission if no branch is selected or active combo without tiers
     const comboForm = document.getElementById('combo-form');
     comboForm.addEventListener('submit', function (e) {
         if (!applyToAll.checked) {
@@ -582,6 +582,30 @@ document.addEventListener('DOMContentLoaded', function () {
             if (checkedTargetBranches.length === 0) {
                 e.preventDefault();
                 alert('Please select at least one branch for availability, or toggle "Apply to All Branches".');
+                return;
+            }
+        }
+
+        const isActiveCb = document.getElementById('is_active');
+        if (isActiveCb && isActiveCb.checked) {
+            const tierRows = document.querySelectorAll('.tier-row');
+            let hasValidTier = false;
+            tierRows.forEach(row => {
+                const qtyInput = row.querySelector('input[name="tier_quantity[]"]');
+                const priceInput = row.querySelector('input[name="tier_price[]"]');
+                if (qtyInput && priceInput) {
+                    const q = parseInt(qtyInput.value);
+                    const p = parseFloat(priceInput.value);
+                    if (!isNaN(q) && q > 0 && !isNaN(p) && p >= 0) {
+                        hasValidTier = true;
+                    }
+                }
+            });
+
+            if (!hasValidTier) {
+                e.preventDefault();
+                alert('An active combo offer must have at least one pricing tier. Please click "+ Add Tier" to add pricing milestones, or deactivate the combo.');
+                return;
             }
         }
     });

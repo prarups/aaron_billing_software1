@@ -38,6 +38,9 @@ if allowed_hosts_env:
 else:
     ALLOWED_HOSTS = ['*']
 
+if DEBUG and '*' not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append('*')
+
 domain = os.environ.get('RAILWAY_PUBLIC_DOMAIN')
 if domain:
     ALLOWED_HOSTS.append(domain)

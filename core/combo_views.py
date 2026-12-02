@@ -136,12 +136,26 @@ def combo_create(request):
                 if bid_str:
                     target_branch_ids.add(int(bid_str))
         
+        # Collect valid tiers
+        valid_tiers = []
+        for qty_str, price_str in zip(tier_quantities, tier_prices):
+            if qty_str and price_str:
+                try:
+                    qty = int(qty_str)
+                    price = Decimal(price_str)
+                    if qty > 0 and price >= 0:
+                        valid_tiers.append((qty, price))
+                except (ValueError, TypeError):
+                    pass
+
         if not name:
             messages.error(request, "Combo Name is required.")
         elif not target_branch_ids:
             messages.error(request, "Please select at least one branch for availability.")
         elif not selected_barcodes:
             messages.error(request, "Please select at least one product for the combo offer.")
+        elif is_active and not valid_tiers:
+            messages.error(request, "An active combo offer must have at least one valid pricing tier (Quantity > 0 and Price >= 0).")
         elif check_combo_barcode_overlap(request, target_branch_ids, selected_barcodes, is_active):
             pass
         else:
@@ -153,21 +167,12 @@ def combo_create(request):
             if selected_barcodes:
                 all_matching_products = Product.objects.filter(barcode__in=selected_barcodes)
                 combo.products.set(all_matching_products)
-                
-
             else:
                 combo.products.clear()
                 
             # Create tiers
-            for qty_str, price_str in zip(tier_quantities, tier_prices):
-                if qty_str and price_str:
-                    try:
-                        qty = int(qty_str)
-                        price = Decimal(price_str)
-                        if qty > 0 and price >= 0:
-                            ComboTier.objects.create(combo_group=combo, quantity=qty, price=price)
-                    except (ValueError, TypeError):
-                        pass
+            for qty, price in valid_tiers:
+                ComboTier.objects.create(combo_group=combo, quantity=qty, price=price)
                         
             messages.success(request, f"Combo '{combo.name}' created successfully.")
             return redirect('combo_list')
@@ -218,12 +223,26 @@ def combo_edit(request, pk):
                 if bid_str:
                     target_branch_ids.add(int(bid_str))
         
+        # Collect valid tiers
+        valid_tiers = []
+        for qty_str, price_str in zip(tier_quantities, tier_prices):
+            if qty_str and price_str:
+                try:
+                    qty = int(qty_str)
+                    price = Decimal(price_str)
+                    if qty > 0 and price >= 0:
+                        valid_tiers.append((qty, price))
+                except (ValueError, TypeError):
+                    pass
+
         if not name:
             messages.error(request, "Combo Name is required.")
         elif not target_branch_ids:
             messages.error(request, "Please select at least one branch for availability.")
         elif not selected_barcodes:
             messages.error(request, "Please select at least one product for the combo offer.")
+        elif is_active and not valid_tiers:
+            messages.error(request, "An active combo offer must have at least one valid pricing tier (Quantity > 0 and Price >= 0).")
         elif check_combo_barcode_overlap(request, target_branch_ids, selected_barcodes, is_active, exclude_combo_id=combo.id):
             pass
         else:
@@ -238,22 +257,13 @@ def combo_edit(request, pk):
             if selected_barcodes:
                 all_matching_products = Product.objects.filter(barcode__in=selected_barcodes)
                 combo.products.set(all_matching_products)
-                
-
             else:
                 combo.products.clear()
                 
             # Clear old tiers and recreate
             combo.tiers.all().delete()
-            for qty_str, price_str in zip(tier_quantities, tier_prices):
-                if qty_str and price_str:
-                    try:
-                        qty = int(qty_str)
-                        price = Decimal(price_str)
-                        if qty > 0 and price >= 0:
-                            ComboTier.objects.create(combo_group=combo, quantity=qty, price=price)
-                    except (ValueError, TypeError):
-                        pass
+            for qty, price in valid_tiers:
+                ComboTier.objects.create(combo_group=combo, quantity=qty, price=price)
                         
             messages.success(request, f"Combo '{combo.name}' updated successfully.")
             # Preserve pagination page after edit

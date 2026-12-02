@@ -600,6 +600,7 @@
                     <div class="col-md-7 mb-3 mb-md-0">
                         <div class="position-relative overflow-hidden bg-black rounded-3 shadow-xs border border-dark" style="aspect-ratio: 4/3;">
                             <video id="modalVideo" class="w-100 h-100 object-fit-cover" autoplay playsinline muted></video>
+                            <img id="modalPhotoPreview" class="w-100 h-100 object-fit-cover d-none position-absolute top-0 start-0" style="z-index: 6;" alt="Captured Photo Preview">
                             <canvas id="modalCanvas" class="d-none"></canvas>
 
                             <!-- Live Camera Indicator -->
@@ -616,11 +617,14 @@
 
                             <!-- Camera Placeholder / Permission Error State -->
                             <div id="cameraModalPlaceholder" class="position-absolute top-0 start-0 w-100 h-100 d-none bg-dark text-white p-3 text-center d-flex flex-column align-items-center justify-content-center" style="z-index: 15;">
-                                <i class="bi bi-camera-video-off fs-3 text-danger mb-2"></i>
-                                <h6 class="fw-bold mb-1" style="font-size: 0.85rem;">Camera Access Required</h6>
-                                <p class="text-white-50 mb-2" style="font-size: 0.7rem;">Please grant camera permissions in your browser settings to continue.</p>
+                                <i class="bi bi-camera fs-2 text-warning mb-2"></i>
+                                <h6 class="fw-bold mb-1" style="font-size: 0.85rem;">Live Feed Unavailable</h6>
+                                <p class="text-white-50 mb-2" style="font-size: 0.72rem;">Live camera blocked or not supported on this connection. Tap below to capture directly with phone/device camera:</p>
+                                <button type="button" class="btn btn-sm btn-success rounded-pill px-3 shadow-xs mb-2" onclick="triggerDeviceCameraCapture()">
+                                    <i class="bi bi-camera-fill me-1"></i> Capture / Take Photo
+                                </button>
                                 <button type="button" class="btn btn-xs btn-outline-light rounded-pill px-3" onclick="startModalCamera()">
-                                    <i class="bi bi-arrow-clockwise me-1"></i> Retry Camera Access
+                                    <i class="bi bi-arrow-clockwise me-1"></i> Retry Live Video Feed
                                 </button>
                             </div>
 
@@ -632,6 +636,17 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Secondary Capture Controls -->
+                        <div class="mt-2 d-flex justify-content-center align-items-center gap-2">
+                            <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3 py-1" style="font-size: 0.75rem;" onclick="triggerDeviceCameraCapture()">
+                                <i class="bi bi-camera-fill me-1 text-primary"></i> Take Photo / File
+                            </button>
+                            <button type="button" id="btnSwitchCamera" class="btn btn-outline-secondary btn-sm rounded-pill px-3 py-1 d-none" style="font-size: 0.75rem;" onclick="switchCameraFacing()">
+                                <i class="bi bi-arrow-repeat me-1"></i> Flip Camera
+                            </button>
+                        </div>
+                        <input type="file" id="modalCameraFileInput" accept="image/*" capture="user" class="d-none" onchange="handleModalFilePhoto(this)">
                     </div>
 
                     <!-- Right: Info & Geolocation status -->
@@ -760,6 +775,91 @@
     let userLatitude = null;
     let userLongitude = null;
     let cameraModalObj = null;
+    let capturedPhotoDataURL = null;
+    let currentFacingMode = 'user';
+
+    function resetModalCaptureState() {
+        capturedPhotoDataURL = null;
+        const preview = document.getElementById('modalPhotoPreview');
+        if (preview) {
+            preview.src = '';
+            preview.classList.add('d-none');
+        }
+        const fileInput = document.getElementById('modalCameraFileInput');
+        if (fileInput) fileInput.value = '';
+    }
+
+    function triggerDeviceCameraCapture() {
+        const input = document.getElementById('modalCameraFileInput');
+        if (input) {
+            input.value = '';
+            input.click();
+        }
+    }
+
+    function handleModalFilePhoto(input) {
+        if (input.files && input.files[0]) {
+            const file = input.files[0];
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    const canvas = document.getElementById('modalCanvas');
+                    const maxDim = 480;
+                    let targetW = img.width;
+                    let targetH = img.height;
+                    if (targetW > maxDim || targetH > maxDim) {
+                        if (targetW > targetH) {
+                            targetH = Math.round((img.height * maxDim) / targetW);
+                            targetW = maxDim;
+                        } else {
+                            targetW = Math.round((img.width * maxDim) / targetH);
+                            targetH = maxDim;
+                        }
+                    }
+                    canvas.width = targetW;
+                    canvas.height = targetH;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, targetW, targetH);
+                    capturedPhotoDataURL = canvas.toDataURL('image/jpeg', 0.65);
+
+                    const preview = document.getElementById('modalPhotoPreview');
+                    if (preview) {
+                        preview.src = capturedPhotoDataURL;
+                        preview.classList.remove('d-none');
+                    }
+                    const placeholder = document.getElementById('cameraModalPlaceholder');
+                    if (placeholder) placeholder.classList.add('d-none');
+
+                    playShutterAudio();
+                    const overlay = document.getElementById('modalSnapOverlay');
+                    if (overlay) {
+                        overlay.classList.remove('d-none');
+                        overlay.classList.add('d-flex');
+                        setTimeout(() => {
+                            overlay.classList.add('d-none');
+                            overlay.classList.remove('d-flex');
+                        }, 500);
+                    }
+
+                    const submitBtn = document.getElementById('btnModalSubmit');
+                    if (submitBtn) {
+                        submitBtn.classList.remove('btn-primary', 'btn-secondary', 'btn-warning', 'btn-danger');
+                        submitBtn.classList.add('btn-success');
+                        submitBtn.innerHTML = '<i class="bi bi-cloud-arrow-up-fill me-1"></i> Submit Photo';
+                    }
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+    }
+
+    function switchCameraFacing() {
+        currentFacingMode = (currentFacingMode === 'user') ? 'environment' : 'user';
+        stopModalCamera();
+        startModalCamera();
+    }
 
     document.addEventListener("DOMContentLoaded", function() {
         const modalEl = document.getElementById('cameraVerificationModal');
@@ -771,6 +871,7 @@
             });
             modalEl.addEventListener('hidden.bs.modal', function () {
                 stopModalCamera();
+                resetModalCaptureState();
             });
         }
     });
@@ -867,6 +968,7 @@
 
     // Open Verification Camera Modal
     function openVerificationModal(type) {
+        resetModalCaptureState();
         currentVerificationType = type;
         const header = document.getElementById('modalHeader');
         const label = document.getElementById('cameraModalLabel');
@@ -906,18 +1008,27 @@
     function startModalCamera() {
         const video = document.getElementById('modalVideo');
         const placeholder = document.getElementById('cameraModalPlaceholder');
+        const switchBtn = document.getElementById('btnSwitchCamera');
         if (placeholder) placeholder.classList.add('d-none');
 
+        if (capturedPhotoDataURL) return;
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            console.warn("Camera mediaDevices not supported or blocked in this environment");
+            if (placeholder) placeholder.classList.remove('d-none');
+            return;
+        }
+
         const constraintsList = [
-            { video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } },
-            { video: { facingMode: 'user' } },
+            { video: { facingMode: currentFacingMode, width: { ideal: 640 }, height: { ideal: 480 } } },
+            { video: { facingMode: currentFacingMode } },
             { video: true }
         ];
 
         let constraintIndex = 0;
         function tryNextConstraint() {
             if (constraintIndex >= constraintsList.length) {
-                console.error("Camera access failed with all constraints");
+                console.warn("Camera access failed with all constraints");
                 if (placeholder) placeholder.classList.remove('d-none');
                 return;
             }
@@ -925,6 +1036,7 @@
             navigator.mediaDevices.getUserMedia(constraints)
                 .then(s => {
                     modalStream = s;
+                    if (switchBtn) switchBtn.classList.remove('d-none');
                     if (video) {
                         video.muted = true;
                         video.srcObject = modalStream;
@@ -937,11 +1049,7 @@
                 });
         }
 
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-            tryNextConstraint();
-        } else {
-            if (placeholder) placeholder.classList.remove('d-none');
-        }
+        tryNextConstraint();
     }
 
     // Stop video stream when modal closes
@@ -1045,13 +1153,15 @@
         const submitBtn = document.getElementById('btnModalSubmit');
         const overlay = document.getElementById('modalSnapOverlay');
 
-        if (!modalStream) {
-            showErrorToast("Camera is not active. Please allow camera access and retry.");
-            startModalCamera();
-            return;
-        }
+        let finalDataURL = capturedPhotoDataURL;
 
-        const postData = () => {
+        if (!finalDataURL) {
+            if (!modalStream || !video || video.videoWidth === 0) {
+                showErrorToast("Camera not ready. Tap 'Take Photo / File' or allow camera access.");
+                triggerDeviceCameraCapture();
+                return;
+            }
+
             const context = canvas.getContext('2d');
             const nativeW = video.videoWidth || 480;
             const nativeH = video.videoHeight || 480;
@@ -1072,8 +1182,10 @@
             canvas.width = targetW;
             canvas.height = targetH;
             context.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const dataURL = canvas.toDataURL('image/jpeg', 0.65);
+            finalDataURL = canvas.toDataURL('image/jpeg', 0.65);
+        }
 
+        const postData = () => {
             playShutterAudio();
             overlay.classList.remove('d-none');
             overlay.classList.add('d-flex');

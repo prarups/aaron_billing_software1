@@ -394,10 +394,12 @@
                         <div class="pos-item-card glass-card p-2 text-center h-100 border-0 bg-white" 
                              id="product-{{ reg.product.id }}"
                              data-product-id="{{ reg.product.id }}"
-                             data-product-name="{{ reg.product.name|escapejs }}"
+                             data-product-name="{{ reg.product.name }}"
                              data-product-barcode="{{ reg.product.barcode }}"
+                             data-product-price="{{ reg.product.price|floatformat:0 }}"
+                             data-product-stock="{{ reg.stock_quantity }}"
                              data-combos='[{% for c in reg.product.combos.all %}{"quantity": {{ c.quantity }}, "price": {{ c.price|floatformat:0 }}}{% if not forloop.last %},{% endif %}{% endfor %}]'
-                             onclick="addToCart('{{ reg.product.id }}', '{{ reg.product.name|escapejs }}', '{{ reg.product.price|floatformat:0 }}', '{{ reg.stock_quantity }}', this.getAttribute('data-combos'), '{{ reg.product.barcode }}')">
+                             onclick="handleProductCardClick(this)">
                             <div class="stock-badge {% if reg.stock_quantity <= reg.low_stock_threshold %}bg-danger{% else %}bg-success{% endif %}">
                                 S: {{ reg.stock_quantity }}
                             </div>
@@ -624,11 +626,29 @@
 
     function showScanToast(message, type) {
         const toast = document.getElementById('scan-toast');
+        if (!toast) return;
         toast.textContent = message;
         toast.className = `show toast-${type}`;
         setTimeout(() => {
             toast.classList.remove('show');
         }, 1800);
+    }
+
+    // Safe alias for backward compatibility across all cart actions
+    function showToast(message, type = 'info') {
+        showScanToast(message, type);
+    }
+
+    // Safe card click handler: extracts dataset safely without inline quote/character breakages
+    function handleProductCardClick(el) {
+        if (!el) return;
+        const id = el.getAttribute('data-product-id');
+        const name = el.getAttribute('data-product-name') || '';
+        const price = el.getAttribute('data-product-price') || 0;
+        const stock = el.getAttribute('data-product-stock') || 0;
+        const combosStr = el.getAttribute('data-combos') || '[]';
+        const barcode = el.getAttribute('data-product-barcode') || '';
+        addToCart(id, name, price, stock, combosStr, barcode);
     }
 
     // Mobile tabs
@@ -653,29 +673,35 @@
 
     // Cart Management
     function addToCart(id, name, price, stock, combosStr="[]", barcode="") {
+        id = String(id);
         stock = parseInt(stock);
+        if (isNaN(stock)) stock = 0;
         let combos = [];
-        try { combos = JSON.parse(combosStr); } catch(e) {}
+        try {
+            combos = typeof combosStr === 'string' ? JSON.parse(combosStr) : (combosStr || []);
+        } catch(e) {
+            combos = [];
+        }
         
-        const productEl = document.getElementById(`product-${id}`);
+        const productEl = document.getElementById(`product-${id}`) || document.getElementById(`search-product-${id}`);
         if (productEl) {
             productEl.classList.add('cart-added');
             setTimeout(() => productEl.classList.remove('cart-added'), 300);
         }
 
-        const existing = cart.find(item => item.id === id);
+        const existing = cart.find(item => String(item.id) === id);
         if (existing) {
             if (existing.quantity >= stock) {
-                showToast(`Only ${stock} items available in stock`, 'error');
+                showScanToast(`Only ${stock} items available in stock`, 'error');
                 return;
             }
             existing.quantity++;
         } else {
             if (stock <= 0) {
-                showToast(`Out of stock`, 'error');
+                showScanToast(`Out of stock`, 'error');
                 return;
             }
-            cart.push({ id, name, price: parseFloat(price), quantity: 1, stock: stock, combos: combos, barcode: barcode });
+            cart.push({ id, name, price: parseFloat(price), quantity: 1, stock: stock, combos: combos, barcode: String(barcode || '') });
         }
         renderCart();
         
@@ -684,15 +710,15 @@
     }
 
     function removeFromCart(id) {
-        cart = cart.filter(item => item.id !== id);
+        cart = cart.filter(item => String(item.id) !== String(id));
         renderCart();
     }
 
     function updateQty(id, delta) {
-        const item = cart.find(i => i.id === id);
+        const item = cart.find(i => String(i.id) === String(id));
         if (item) {
             if (delta > 0 && item.quantity >= item.stock) {
-                showToast(`Only ${item.stock} items available`, 'error');
+                showScanToast(`Only ${item.stock} items available`, 'error');
                 return;
             }
             item.quantity += delta;
@@ -965,28 +991,32 @@
     function renderProductCard(product) {
         const isLowStock = product.stock <= product.low_stock_threshold;
         const stockClass = isLowStock ? 'bg-danger' : 'bg-success';
-        const comboData = JSON.stringify(product.combos || []);
+        const comboData = escapeHtml(JSON.stringify(product.combos || []));
         
         // Check if product barcode is in active combos
         const isCombo = comboBarcodes.has(String(product.barcode));
         const comboTagClass = isCombo ? '' : 'd-none';
         const borderStyle = isCombo ? 'style="border-top: 2px solid #c7d2fe;"' : '';
+        const safeName = escapeHtml(product.name || '');
+        const safeBarcode = escapeHtml(product.barcode || '');
 
         return `
             <div class="col-4 col-sm-3 col-md-2 product-card-col search-card">
                 <div class="pos-item-card glass-card p-2 text-center h-100 border-0 bg-white" 
-                     id="product-${product.id}"
+                     id="search-product-${product.id}"
                      data-product-id="${product.id}"
-                     data-product-name="${escapeHtml(product.name)}"
-                     data-product-barcode="${product.barcode}"
+                     data-product-name="${safeName}"
+                     data-product-barcode="${safeBarcode}"
+                     data-product-price="${product.price}"
+                     data-product-stock="${product.stock}"
                      data-combos='${comboData}'
                      ${borderStyle}
-                     onclick="addToCart('${product.id}', '${escapeHtml(product.name)}', '${product.price}', '${product.stock}', this.getAttribute('data-combos'), '${product.barcode}')">
+                     onclick="handleProductCardClick(this)">
                     <div class="stock-badge ${stockClass}">
                         S: ${product.stock}
                     </div>
-                    <div class="fw-bold x-small text-truncate text-dark mb-1" title="${escapeHtml(product.name)}">${product.name}</div>
-                    <div class="text-muted font-monospace mb-1" style="font-size: 10px;">${product.barcode}</div>
+                    <div class="fw-bold x-small text-truncate text-dark mb-1" title="${safeName}">${safeName}</div>
+                    <div class="text-muted font-monospace mb-1" style="font-size: 10px;">${safeBarcode}</div>
                     <div class="text-primary fw-bold small">₹${product.price}</div>
                     <div class="combo-tag ${comboTagClass}" style="font-size:0.58rem; color:#6366f1; font-weight:700; margin-top:2px;">
                         <i class="bi bi-lightning-charge-fill"></i> Combo

@@ -360,9 +360,9 @@ class AssistantManagerDashboardView(TemplateView):
         context['branch_sales_today'] = aggs['sales'] or 0
         context['branch_cash_today'] = aggs['cash'] or 0
         context['branch_online_today'] = aggs['online'] or 0
-        context['product_count'] = Product.objects.count()
+        context['product_count'] = ProductRegistry.objects.filter(branch__in=target_branches).count()
         context['staff_count'] = User.objects.filter(branches__in=target_branches).distinct().count()
-        context['recent_branch_bills'] = Bill.objects.filter(branch__in=target_branches).order_by('-created_at')[:5]
+        context['recent_branch_bills'] = Bill.objects.filter(branch__in=target_branches).select_related('staff', 'branch').order_by('-created_at')[:5]
         add_branch_goal_context(user, context)
         return context
 
@@ -408,9 +408,9 @@ class ManagerDashboardView(TemplateView):
         context['branch_sales_today'] = aggs['sales'] or 0
         context['branch_cash_today'] = aggs['cash'] or 0
         context['branch_online_today'] = aggs['online'] or 0
-        context['product_count'] = Product.objects.count()
+        context['product_count'] = ProductRegistry.objects.filter(branch__in=target_branches).count()
         context['staff_count'] = User.objects.filter(branches__in=target_branches).distinct().count()
-        context['recent_branch_bills'] = Bill.objects.filter(branch__in=target_branches).order_by('-created_at')[:5]
+        context['recent_branch_bills'] = Bill.objects.filter(branch__in=target_branches).select_related('staff', 'branch').order_by('-created_at')[:5]
 
         # Multi-branch summary performance breakdown (bulk queries to eliminate N+1 overhead)
         branch_ids = [b.id for b in accessible_branches]
@@ -592,7 +592,7 @@ def export_manager_performance_csv(request):
         today_end = timezone.make_aware(datetime.datetime.combine(today, datetime.time.max))
         branch_bills = Bill.objects.filter(branch=branch, created_at__range=(today_start, today_end))
         context['branch_sales_today'] = branch_bills.aggregate(Sum('total_amount'))['total_amount__sum'] or 0
-        context['product_count'] = Product.objects.count()
+        context['product_count'] = ProductRegistry.objects.filter(branch=branch).count()
         context['staff_count'] = branch.assigned_users.filter(role='sales_staff').count()
         context['recent_branch_bills'] = Bill.objects.filter(branch=branch).order_by('-created_at')[:5]
         return context

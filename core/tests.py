@@ -1400,6 +1400,43 @@ class ComboMultiBranchTestCase(TestCase):
         self.assertTrue(self.prod_a in combo.products.all())
         self.assertTrue(self.prod_b in combo.products.all())
 
+    def test_cannot_create_active_combo_without_pricing_tiers(self):
+        self.client.login(username="owner_user", password="password123")
+        url = reverse('combo_create')
+        post_data = {
+            'name': 'Active No Tiers Deal',
+            'is_active': 'on',
+            'products': [self.prod_a.barcode],
+            'apply_to_all_branches': 'on',
+            'tier_quantity[]': [],
+            'tier_price[]': []
+        }
+        response = self.client.post(url, post_data)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(ComboGroup.objects.filter(name='Active No Tiers Deal').exists())
+
+    def test_cannot_edit_active_combo_to_remove_all_pricing_tiers(self):
+        combo = ComboGroup.objects.create(name='Existing Deal', is_active=True)
+        combo.branches.add(self.branch_a)
+        combo.products.add(self.prod_a)
+        from core.models import ComboTier
+        tier = ComboTier.objects.create(combo_group=combo, quantity=2, price=500)
+
+        self.client.login(username="owner_user", password="password123")
+        url = reverse('combo_edit', kwargs={'pk': combo.pk})
+        post_data = {
+            'name': 'Existing Deal Updated',
+            'is_active': 'on',
+            'products': [self.prod_a.barcode],
+            'selected_branches': [str(self.branch_a.id)],
+            'tier_quantity[]': [],
+            'tier_price[]': []
+        }
+        response = self.client.post(url, post_data)
+        self.assertEqual(response.status_code, 200)
+        # Ensure tiers were not deleted
+        self.assertEqual(combo.tiers.count(), 1)
+
     def test_edit_combo_apply_to_specific_branches(self):
         # Create a combo initially only for branch_a
         combo = ComboGroup.objects.create(name='Nellore Only Deal', is_active=True)
