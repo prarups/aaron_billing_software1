@@ -75,8 +75,12 @@ class Attendance(models.Model):
         
         if not shift_start:
             shift_start = datetime.time(9, 0)
+        elif isinstance(shift_start, str):
+            shift_start = datetime.time.fromisoformat(shift_start)
         if not shift_end:
             shift_end = datetime.time(17, 0)
+        elif isinstance(shift_end, str):
+            shift_end = datetime.time.fromisoformat(shift_end)
 
         global_policy = GlobalPermissionPolicy.get_policy()
         grace_mins = global_policy.grace_period_minutes or 15
@@ -156,14 +160,16 @@ class Attendance(models.Model):
             else:
                 self.status = 'half_day'
         elif self.check_in and self.date < today:
-            # Past date record where employee forgot check-out
-            if is_late_check_in:
-                self.status = 'late'
+            # Past date record where employee missed Check-Out (Smart 3-Step Rule):
+            # - Check-In + Mid-Day done, Check-Out missed -> Half Day (proof of mid-day presence)
+            # - Check-In only (NO Mid-Day & NO Check-Out) -> Absent (Admin can regularize via Manual Entry)
+            if self.mid_day_time:
+                self.status = 'half_day'
             else:
-                self.status = 'present'
+                self.status = 'absent'
         else:
             # Active check-in for current day (checkout not logged yet)
-            # Show status as 'checked_in'; calculate final status (present/half_day/absent) after checkout or day end
+            # Show status as 'checked_in'; calculate final status (present/late/half_day/absent) after checkout or day end
             self.status = 'checked_in'
 
         return self.status

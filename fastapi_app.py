@@ -293,11 +293,9 @@ def api_check_in(payload: AttendanceActionRequest, current_user = Depends(get_cu
             if not branch:
                 raise HTTPException(status_code=400, detail="No branch assigned to user.")
                 
-        now = timezone.localtime(timezone.now())
-        status_str = 'present'
-        if now.hour > 10 or (now.hour == 10 and now.minute > 15):
-            status_str = 'late'
-            
+        # Match Web check-in behavior: stay 'checked_in' until Check-Out (or day-end Smart 3-Step recalculation)
+        status_str = 'checked_in'
+
         on_leave = LeaveRequest.objects.filter(
             user=current_user,
             start_date__lte=today,

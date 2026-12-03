@@ -120,6 +120,112 @@ class ReturnCreateForm(forms.Form):
             raise forms.ValidationError('Selected product item not found.')
         return item
 
+    @staticmethod
+    def _build_bill_combo_context(bill, bill_items_cache):
+        """
+        Precomputes combo eligibility and effective combo unit prices for a bill:
+        - combo_eligible_by_item[item.id] = (eligible_product_ids, eligible_barcodes)
+        - combo_unit_price_by_id[product_id] = effective combo unit price on this bill
+        - combo_unit_price_by_barcode[barcode] = effective combo unit price on this bill
+        Covers both Multi-Product ComboGroup (by ID or barcode) and Single-Product ComboPrice.
+        """
+        from core.models import ComboGroup, ComboPrice
+        from django.db.models import Q
+
+        all_product_ids = [i.product_id for i in bill_items_cache]
+        all_barcodes = [i.product.barcode for i in bill_items_cache if i.product.barcode]
+        saved_cg_ids = {i.combo_group_id for i in bill_items_cache if i.combo_group_id}
+
+        cg_filter = Q(branches=bill.branch, is_active=True)
+        if saved_cg_ids:
+            cg_filter = cg_filter | Q(id__in=saved_cg_ids)
+
+        bill_combos = list(
+            ComboGroup.objects.filter(cg_filter).prefetch_related('products', 'tiers').distinct()
+        )
+
+        combo_eligible_by_item = {}
+        combo_unit_price_by_id = {}
+        combo_unit_price_by_barcode = {}
+
+        billed_unit_price_by_id = {i.product_id: i.unit_price for i in bill_items_cache}
+        billed_unit_price_by_barcode = {
+            i.product.barcode: i.unit_price for i in bill_items_cache if i.product.barcode
+        }
+
+        for cg in bill_combos:
+            cg_products = list(cg.products.all())
+            cg_product_ids = {p.id for p in cg_products}
+            cg_barcodes = {p.barcode for p in cg_products if p.barcode}
+            tiers_list = list(cg.tiers.all())
+            min_qty = min((t.quantity for t in tiers_list), default=1)
+
+            matching_items = [
+                i for i in bill_items_cache
+                if i.combo_group_id == cg.id
+                or i.product_id in cg_product_ids
+                or (i.product.barcode and i.product.barcode in cg_barcodes)
+            ]
+            if not matching_items:
+                continue
+
+            total_group_qty = sum(i.quantity for i in matching_items)
+            has_saved_cg = any(i.combo_group_id == cg.id for i in matching_items)
+            if not has_saved_cg and total_group_qty < min_qty:
+                continue
+
+            reg_total = sum(float(i.product.price) * i.quantity for i in matching_items)
+            billed_total = sum(float(i.subtotal) for i in matching_items)
+            combo_ratio = min(1.0, billed_total / reg_total) if reg_total > 0 else 1.0
+
+            for p in cg_products:
+                if p.id in billed_unit_price_by_id:
+                    eff_price = billed_unit_price_by_id[p.id]
+                elif p.barcode and p.barcode in billed_unit_price_by_barcode:
+                    eff_price = billed_unit_price_by_barcode[p.barcode]
+                else:
+                    eff_price = int(round(float(p.price) * combo_ratio))
+                combo_unit_price_by_id[p.id] = eff_price
+                if p.barcode:
+                    combo_unit_price_by_barcode[p.barcode] = eff_price
+
+            for i in matching_items:
+                combo_eligible_by_item[i.id] = (cg_product_ids, cg_barcodes)
+                combo_unit_price_by_id[i.product_id] = i.unit_price
+                if i.product.barcode:
+                    combo_unit_price_by_barcode[i.product.barcode] = i.unit_price
+
+        # Fallback: Single-Product ComboPrice items on this bill
+        single_combo_map = {}
+        for cp in ComboPrice.objects.filter(
+            Q(branch=bill.branch) | Q(branch__isnull=True),
+            product_id__in=all_product_ids
+        ):
+            single_combo_map.setdefault(cp.product_id, []).append(cp)
+
+        for i in bill_items_cache:
+            if i.id in combo_eligible_by_item:
+                continue
+            single_tiers = single_combo_map.get(i.product_id, [])
+            if any(i.quantity >= cp.quantity for cp in single_tiers) or (
+                int(i.unit_price) < int(i.product.price) and i.is_combo_purchase
+            ):
+                bcs = {i.product.barcode} if i.product.barcode else set()
+                combo_eligible_by_item[i.id] = ({i.product_id}, bcs)
+                combo_unit_price_by_id[i.product_id] = i.unit_price
+                if i.product.barcode:
+                    combo_unit_price_by_barcode[i.product.barcode] = i.unit_price
+
+        return combo_eligible_by_item, combo_unit_price_by_id, combo_unit_price_by_barcode
+
+    @staticmethod
+    def _get_effective_rep_unit_price(rep_product, combo_unit_price_by_id, combo_unit_price_by_barcode):
+        if rep_product.id in combo_unit_price_by_id:
+            return combo_unit_price_by_id[rep_product.id]
+        if rep_product.barcode and rep_product.barcode in combo_unit_price_by_barcode:
+            return combo_unit_price_by_barcode[rep_product.barcode]
+        return rep_product.price
+
     def clean(self):
         cleaned = super().clean()
         bill = cleaned.get('invoice_id')
@@ -143,34 +249,17 @@ class ReturnCreateForm(forms.Form):
 
         # Validate each item in the return list
         validated_items = []
-        from core.models import Product, ComboGroup, ProductRegistry
+        from core.models import Product, ProductRegistry
         simulated_stock = {}
         item_qty_tracker = {}
         total_returned_value = 0
         total_replacement_value = 0
 
-        # Pre-cache combo information for the bill to avoid N+1 queries in the loop
-        bill_combos = ComboGroup.objects.filter(
-            branches=bill.branch,
-            is_active=True
-        ).prefetch_related('products', 'tiers')
-        
-        bill_items_cache = list(bill.items.select_related('product').all())
-        bill_item_quantities = {item.product_id: item.quantity for item in bill_items_cache}
-        
-        combo_map = {} # item.id -> bool
-        combo_group_map = {} # item.id -> ComboGroup
-        
-        for cg in bill_combos:
-            cg_product_ids = {p.id for p in cg.products.all()}
-            min_qty = min((t.quantity for t in cg.tiers.all()), default=1)
-            total_group_qty = sum(qty for pid, qty in bill_item_quantities.items() if pid in cg_product_ids)
-            
-            for item in bill_items_cache:
-                if item.product_id in cg_product_ids:
-                    combo_group_map[item.id] = cg
-                    if total_group_qty >= min_qty:
-                        combo_map[item.id] = True
+        # Pre-cache combo information for the bill (both ComboGroup and single-product ComboPrice)
+        bill_items_cache = list(bill.items.select_related('product', 'combo_group').all())
+        combo_eligible_by_item, combo_unit_price_by_id, combo_unit_price_by_barcode = self._build_bill_combo_context(
+            bill, bill_items_cache
+        )
 
         for ri in return_items:
             try:
@@ -255,28 +344,28 @@ class ReturnCreateForm(forms.Form):
             # Deduct replacement from simulated stock
             simulated_stock[rep_product.id] -= rep_qty
 
-            # Validate Combo Group constraints vs Normal constraints:
-            # We now allow exchanging a combo item for a non-combo product.
-            # `is_combo` (balanced combo swap) only applies if the replacement product
-            # is inside the returned item's combo group.
+            # Validate Combo Group / Single-Product Combo swap vs Normal / Extra Piece replacement:
+            # 1) Same-combo swap (by product ID or barcode): ₹0 difference.
+            # 2) Same product or sibling product from a triggered combo on this bill (e.g., extra piece):
+            #    charged at the bill's combo unit price instead of actual MRP.
             is_combo = False
-            if item:
-                combo_group = item.combo_group or combo_group_map.get(item.id)
-                if combo_group:
-                    cg_product_ids = {p.id for p in combo_group.products.all()}
-                    if rep_product.id in cg_product_ids:
-                        is_combo = True
-                elif combo_map.get(item.id, False):
+            if item and item.id in combo_eligible_by_item:
+                elig_ids, elig_bcs = combo_eligible_by_item[item.id]
+                if rep_product.id in elig_ids or (rep_product.barcode and rep_product.barcode in elig_bcs):
                     is_combo = True
 
+            effective_rep_price = self._get_effective_rep_unit_price(
+                rep_product, combo_unit_price_by_id, combo_unit_price_by_barcode
+            )
+
             if is_combo:
-                # Balanced combo swap: add replacement price to both totals so they cancel out
-                total_returned_value += rep_product.price * rep_qty
-                total_replacement_value += rep_product.price * rep_qty
+                # Balanced combo swap: use combo unit price on both sides so diff cancels to ₹0
+                total_returned_value += effective_rep_price * rep_qty
+                total_replacement_value += effective_rep_price * rep_qty
             else:
                 if item:
                     total_returned_value += item.unit_price * qty
-                total_replacement_value += rep_product.price * rep_qty
+                total_replacement_value += effective_rep_price * rep_qty
 
             validated_items.append({
                 'bill_item': item,
@@ -320,8 +409,12 @@ class ReturnCreateForm(forms.Form):
         reason = self.cleaned_data['reason']
         validated_items = self.cleaned_data['validated_return_items']
 
-        # Pre-calculate positive difference totals for payment allocation
-        from core.models import ComboGroup
+        # Pre-calculate positive difference totals for payment allocation (using bill combo pricing)
+        bill_items_cache = list(bill.items.select_related('product', 'combo_group').all())
+        combo_eligible_by_item, combo_unit_price_by_id, combo_unit_price_by_barcode = self._build_bill_combo_context(
+            bill, bill_items_cache
+        )
+
         total_positive_difference = 0
         positive_diff_items_count = 0
         for vi in validated_items:
@@ -331,19 +424,17 @@ class ReturnCreateForm(forms.Form):
             rep_qty = vi['replacement_quantity']
             
             is_combo = False
-            if item:
-                if item.combo_group:
-                    is_combo = item.combo_group.products.filter(id=rep_product.id).exists()
-                elif item.is_combo_purchase:
-                    is_combo = ComboGroup.objects.filter(
-                        products=item.product,
-                        branches=bill.branch,
-                        is_active=True
-                    ).filter(products=rep_product).exists()
+            if item and item.id in combo_eligible_by_item:
+                elig_ids, elig_bcs = combo_eligible_by_item[item.id]
+                if rep_product.id in elig_ids or (rep_product.barcode and rep_product.barcode in elig_bcs):
+                    is_combo = True
 
             if not is_combo:
                 unit_price = item.unit_price if item else 0
-                price_diff = (rep_product.price * rep_qty) - (unit_price * qty)
+                effective_rep_price = self._get_effective_rep_unit_price(
+                    rep_product, combo_unit_price_by_id, combo_unit_price_by_barcode
+                )
+                price_diff = (effective_rep_price * rep_qty) - (unit_price * qty)
                 if price_diff > 0:
                     total_positive_difference += price_diff
                     positive_diff_items_count += 1
@@ -366,23 +457,21 @@ class ReturnCreateForm(forms.Form):
             rep_product = vi['replacement_product']
             rep_qty = vi['replacement_quantity']
 
-            # Check if combo product to determine price difference
+            # Check if combo product swap vs extra/non-combo replacement
             is_combo = False
-            if item:
-                if item.combo_group:
-                    is_combo = item.combo_group.products.filter(id=rep_product.id).exists()
-                elif item.is_combo_purchase:
-                    is_combo = ComboGroup.objects.filter(
-                        products=item.product,
-                        branches=bill.branch,
-                        is_active=True
-                    ).filter(products=rep_product).exists()
+            if item and item.id in combo_eligible_by_item:
+                elig_ids, elig_bcs = combo_eligible_by_item[item.id]
+                if rep_product.id in elig_ids or (rep_product.barcode and rep_product.barcode in elig_bcs):
+                    is_combo = True
 
             if is_combo:
                 price_diff = 0
             else:
                 unit_price = item.unit_price if item else 0
-                price_diff = (rep_product.price * rep_qty) - (unit_price * qty)
+                effective_rep_price = self._get_effective_rep_unit_price(
+                    rep_product, combo_unit_price_by_id, combo_unit_price_by_barcode
+                )
+                price_diff = (effective_rep_price * rep_qty) - (unit_price * qty)
 
             # Apportion cash and online amounts
             if price_diff > 0 and total_positive_difference > 0:

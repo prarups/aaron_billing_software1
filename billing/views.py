@@ -777,9 +777,32 @@ def owner_bill_list(request):
     }
     
     from django.core.paginator import Paginator
+    from decimal import Decimal
     paginator = Paginator(bills, 10)
     page_number = request.GET.get('page')
     page_obj = paginator.get_page(page_number)
+
+    # Attach exchange extra collected & effective Net Paid for the 10 bills on this page (matches top Revenue KPI)
+    page_bills = list(page_obj.object_list)
+    page_bill_ids = [b.id for b in page_bills]
+    exch_map = {}
+    if page_bill_ids:
+        exch_rows = ReturnRequest.objects.filter(
+            invoice_id__in=page_bill_ids,
+            status=ReturnRequest.Status.APPROVED
+        ).values('invoice_id').annotate(
+            exch_cash=Sum('cash_amount'),
+            exch_online=Sum('online_amount'),
+        )
+        for r in exch_rows:
+            exch_map[r['invoice_id']] = (r['exch_cash'] or Decimal('0')) + (r['exch_online'] or Decimal('0'))
+
+    for b in page_bills:
+        extra = exch_map.get(b.id, Decimal('0'))
+        b.exchange_extra = extra
+        b.effective_net_paid = Decimal(str(b.total_amount)) + extra
+    page_obj.object_list = page_bills
+
     context = {
         'page_obj': page_obj,
         'stats': stats,

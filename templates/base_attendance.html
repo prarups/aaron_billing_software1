@@ -542,61 +542,8 @@
 
     <!-- Bootstrap 5 JS -->
     <script src="{% static 'js/vendor/bootstrap.bundle.min.js' %}"></script>
-    <!-- Tom Select JS & Global Searchable Dropdown Initializer -->
-    <script src="{% static 'js/vendor/tom-select.complete.min.js' %}"></script>
     <script>
         document.addEventListener("DOMContentLoaded", function () {
-            function initTomSelect(el) {
-                return; // Disabled globally in Attendance portal to keep normal browser dropdowns
-                if (el.tagName === 'SELECT' && !el.classList.contains('tomselected')) {
-                    if (el.classList.contains('no-search') || el.hasAttribute('data-no-search') || el.dataset.noSearch !== undefined) return;
-                    try {
-                        const settings = {
-                            placeholder: el.getAttribute('placeholder') || 'Select...',
-                            create: false,
-                            allowEmptyOption: false,
-                            plugins: ['dropdown_input'],
-                            onInitialize: function() {
-                                const wrapper = this.wrapper;
-                                el.classList.forEach(cls => {
-                                    if (
-                                        cls.includes('bg-') || 
-                                        cls.includes('border-') || 
-                                        cls.includes('form-select') ||
-                                        cls.includes('shadow-')
-                                    ) {
-                                        wrapper.classList.add(cls);
-                                    }
-                                });
-                            }
-                        };
-                        new TomSelect(el, settings);
-                        const hasPreSelected = Array.from(el.options).some(opt => opt.selected);
-                        if (el.tomselect && !hasPreSelected) { el.tomselect.clear(); }
-                    } catch (e) {
-                        console.error('Error initializing Tom Select:', e);
-                    }
-                }
-            }
-
-            document.querySelectorAll("select").forEach(initTomSelect);
-
-            const observer = new MutationObserver(function(mutations) {
-                mutations.forEach(function(mutation) {
-                    mutation.addedNodes.forEach(function(node) {
-                        if (node.nodeType === 1) {
-                            if (node.tagName === 'SELECT') {
-                                initTomSelect(node);
-                            } else {
-                                node.querySelectorAll('select').forEach(initTomSelect);
-                            }
-                        }
-                    });
-                });
-            });
-
-            observer.observe(document.body, { childList: true, subtree: true });
-
             const currentPath = window.location.pathname;
             document.querySelectorAll('.sidebar-link').forEach(link => {
                 const linkPath = new URL(link.href, window.location.origin).pathname;

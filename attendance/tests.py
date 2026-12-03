@@ -705,6 +705,43 @@ class AttendanceTestCase(TestCase):
         att4.recalculate_status()
         self.assertEqual(att4.status, 'half_day')
 
+    def test_missed_checkout_smart_3_step_rule(self):
+        today = timezone.localdate()
+        tz = timezone.get_current_timezone()
+
+        # 1. Today check-in without checkout -> stays 'checked_in' (never 'present' early)
+        att_today = Attendance.objects.create(
+            user=self.staff,
+            branch=self.branch,
+            date=today,
+            check_in=timezone.make_aware(datetime.datetime.combine(today, datetime.time(9, 10)), tz),
+            status='checked_in',
+        )
+        self.assertEqual(att_today.recalculate_status(), 'checked_in')
+
+        # 2. Past date: Check-In + Mid-Day done, Check-Out missed -> 'half_day'
+        d_mid = today - datetime.timedelta(days=2)
+        att_mid = Attendance.objects.create(
+            user=self.staff,
+            branch=self.branch,
+            date=d_mid,
+            check_in=timezone.make_aware(datetime.datetime.combine(d_mid, datetime.time(9, 10)), tz),
+            mid_day_time=timezone.make_aware(datetime.datetime.combine(d_mid, datetime.time(13, 30)), tz),
+            status='checked_in',
+        )
+        self.assertEqual(att_mid.recalculate_status(), 'half_day')
+
+        # 3. Past date: Check-In ONLY (NO Mid-Day & NO Check-Out) -> 'absent'
+        d_only = today - datetime.timedelta(days=3)
+        att_only = Attendance.objects.create(
+            user=self.staff,
+            branch=self.branch,
+            date=d_only,
+            check_in=timezone.make_aware(datetime.datetime.combine(d_only, datetime.time(9, 11)), tz),
+            status='checked_in',
+        )
+        self.assertEqual(att_only.recalculate_status(), 'absent')
+
     def test_same_month_salary_advance_workflow_and_official_payslip_isolation(self):
         today = timezone.localdate()
         self.client.login(username="owner_user", password="testpassword")

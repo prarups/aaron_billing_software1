@@ -626,6 +626,101 @@ class ExchangePolicyTests(TestCase):
         tx_out = StockTransaction.objects.filter(product=self.product_normal_expensive, transaction_type='OUT')
         self.assertTrue(tx_out.exists())
 
+    def test_combo_return_same_product_and_extra_piece_use_combo_rate(self):
+        from billing.forms import ReturnCreateForm
+        from billing.return_views import _get_bill_items_data
+        from core.models import ComboPrice
+        import json
+
+        # 1. Multi-product ComboGroup bill: 2x product_combo1 (MRP 1000) billed at combo rate 900/pc (subtotal 1800)
+        combo_bill = Bill.objects.create(
+            branch=self.branch,
+            staff=self.user,
+            customer_name="Combo Buyer",
+            payment_method="cash",
+            total_amount=1800
+        )
+        combo_item = BillItem.objects.create(
+            bill=combo_bill,
+            product=self.product_combo1,
+            quantity=2,
+            unit_price=900,
+            subtotal=1800,
+            combo_group=self.combo_group
+        )
+
+        # Verify UI payload returns combo rate (900) instead of MRP (1000)
+        items_data, _ = _get_bill_items_data(combo_bill)
+        self.assertEqual(len(items_data), 1)
+        self.assertTrue(items_data[0]['is_combo'])
+        eligible_by_id = {ep['id']: ep for ep in items_data[0]['combo_eligible_products']}
+        self.assertEqual(eligible_by_id[self.product_combo1.id]['price'], 900)
+        self.assertEqual(eligible_by_id[self.product_combo1.id]['mrp'], 1000)
+        self.assertEqual(eligible_by_id[self.product_combo2.id]['price'], 900)
+
+        # Return 1 pc and take 2 pcs of the SAME combo product (1 direct swap = ₹0, 1 extra piece = ₹900 combo rate, NOT ₹1000 MRP)
+        form = ReturnCreateForm(data={
+            'invoice_id': combo_bill.invoice_number,
+            'reason': 'Need 1 extra piece',
+            'payment_method': 'cash',
+            'return_items': json.dumps([
+                {
+                    'id': combo_item.id,
+                    'quantity': 1,
+                    'condition': 'GOOD',
+                    'replacement_product_id': self.product_combo1.id,
+                    'replacement_quantity': 1,
+                },
+                {
+                    'id': None,
+                    'quantity': 0,
+                    'condition': 'GOOD',
+                    'replacement_product_id': self.product_combo1.id,
+                    'replacement_quantity': 1,
+                },
+            ])
+        })
+        self.assertTrue(form.is_valid(), form.errors)
+        returns = form.save(self.user)
+        self.assertEqual(len(returns), 2)
+        self.assertEqual(returns[0].price_difference, 0)
+        self.assertEqual(returns[1].price_difference, 900)  # Combo rate, NOT 1000 MRP!
+
+        # 2. Single-Product ComboPrice bill: 2x product_normal (MRP 500) at 2 for 800 (unit_price 400)
+        ComboPrice.objects.create(product=self.product_normal, branch=self.branch, quantity=2, price=800)
+        single_combo_bill = Bill.objects.create(
+            branch=self.branch,
+            staff=self.user,
+            customer_name="Single Combo Buyer",
+            payment_method="cash",
+            total_amount=800
+        )
+        single_combo_item = BillItem.objects.create(
+            bill=single_combo_bill,
+            product=self.product_normal,
+            quantity=2,
+            unit_price=400,
+            subtotal=800
+        )
+        sc_items_data, _ = _get_bill_items_data(single_combo_bill)
+        self.assertTrue(sc_items_data[0]['is_combo'])
+        self.assertEqual(sc_items_data[0]['combo_eligible_products'][0]['price'], 400)
+
+        sc_form = ReturnCreateForm(data={
+            'invoice_id': single_combo_bill.invoice_number,
+            'reason': 'Defect swap same product',
+            'return_items': json.dumps([{
+                'id': single_combo_item.id,
+                'quantity': 1,
+                'condition': 'GOOD',
+                'replacement_product_id': self.product_normal.id,
+                'replacement_quantity': 1,
+            }])
+        })
+        self.assertTrue(sc_form.is_valid(), sc_form.errors)
+        sc_returns = sc_form.save(self.user)
+        self.assertEqual(sc_returns[0].price_difference, 0)  # Must be ₹0, NOT +₹100 (500 - 400)
+
 
 from django.utils import timezone
 from django.urls import reverse

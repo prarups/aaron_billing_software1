@@ -458,7 +458,12 @@
                     
                     <!-- Net Paid -->
                     <td class="text-nowrap">
-                        <span class="fw-bold text-dark text-xs" style="font-weight: 800; font-size: 0.85rem;">₹{{ bill.total_amount }}</span>
+                        <span class="fw-bold text-dark text-xs" style="font-weight: 800; font-size: 0.85rem;">₹{{ bill.effective_net_paid|floatformat:0 }}</span>
+                        {% if bill.exchange_extra > 0 %}
+                        <span class="d-block text-success fw-semibold" style="font-size: 0.65rem; line-height: 1.2;">
+                            Bill ₹{{ bill.total_amount }} + Exch ₹{{ bill.exchange_extra|floatformat:0 }}
+                        </span>
+                        {% endif %}
                     </td>
                     
                     <!-- Actions -->
@@ -529,7 +534,12 @@
                 </div>
                 <div class="col-4 text-end">
                     <span class="text-xxs text-uppercase fw-bold text-muted-plus d-block mb-1">Total & Pay</span>
-                    <span class="fw-bold text-dark text-xs d-block" style="font-weight: 800; font-size: 0.85rem;">₹{{ bill.total_amount }}</span>
+                    <span class="fw-bold text-dark text-xs d-block" style="font-weight: 800; font-size: 0.85rem;">₹{{ bill.effective_net_paid|floatformat:0 }}</span>
+                    {% if bill.exchange_extra > 0 %}
+                    <span class="d-block text-success fw-semibold" style="font-size: 0.62rem; line-height: 1.2;">
+                        Bill ₹{{ bill.total_amount }} + Exch ₹{{ bill.exchange_extra|floatformat:0 }}
+                    </span>
+                    {% endif %}
                     <div class="mt-1">
                         {% if bill.payment_method == 'cash' %}
                         <span class="badge-cash">Cash</span>
@@ -553,6 +563,11 @@
                     <a href="{% url 'bill_detail' bill.id %}" class="btn-view-action">
                         View
                     </a>
+                    {% if request.user.is_superuser or request.user.is_owner or request.user.is_manager or request.user.has_bill_edit_rights or request.user.role == 'admin' or request.user.role == 'owner' or request.user.role == 'manager' %}
+                    <a href="{% url 'edit_bill_back' bill.id %}" class="btn btn-outline-primary rounded-pill text-xs fw-semibold d-inline-flex align-items-center gap-1" style="font-size: 0.72rem; padding: 4px 12px; border: 1px solid rgba(13, 110, 253, 0.3); background: rgba(13, 110, 253, 0.04); color: #0d6efd; text-decoration: none;">
+                        Edit
+                    </a>
+                    {% endif %}
                     <a href="{% url 'return_create' %}?invoice_id={{ bill.invoice_number|default:bill.id }}" class="btn btn-outline-warning rounded-pill text-xs fw-semibold d-inline-flex align-items-center gap-1" style="font-size: 0.72rem; padding: 4px 12px; border: 1px solid rgba(255, 193, 7, 0.3); background: rgba(255, 193, 7, 0.04); color: #ffc107; text-decoration: none;">
                         Return
                     </a>

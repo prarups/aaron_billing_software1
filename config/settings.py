@@ -79,6 +79,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
+    'django.middleware.gzip.GZipMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -124,7 +125,7 @@ if DEBUG and not use_postgres:
     }
 else:
     # Production: PostgreSQL (Railway, Render, Supabase, or custom)
-    conn_max_age_val = int(os.environ.get('CONN_MAX_AGE', '0'))
+    conn_max_age_val = int(os.environ.get('CONN_MAX_AGE', '60'))
     if os.environ.get('DATABASE_URL'):
         DATABASES = {
             'default': dj_database_url.config(conn_max_age=conn_max_age_val, conn_health_checks=True)

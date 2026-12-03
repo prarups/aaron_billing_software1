@@ -599,19 +599,23 @@
             // Initial auto-wrapper for all selects
             document.querySelectorAll("select").forEach(initTomSelect);
 
-            // Observe dynamic DOM insertions (like returns search, dynamically created forms, etc.)
+            // Observe dynamic DOM insertions (skip leaf nodes to avoid DOM overhead on POS/tables)
             const observer = new MutationObserver(function(mutations) {
-                mutations.forEach(function(mutation) {
-                    mutation.addedNodes.forEach(function(node) {
-                        if (node.nodeType === 1) {
-                            if (node.tagName === 'SELECT') {
-                                initTomSelect(node);
-                            } else {
-                                node.querySelectorAll('select').forEach(initTomSelect);
+                for (let i = 0; i < mutations.length; i++) {
+                    const added = mutations[i].addedNodes;
+                    for (let j = 0; j < added.length; j++) {
+                        const node = added[j];
+                        if (node.nodeType !== 1) continue;
+                        if (node.tagName === 'SELECT') {
+                            initTomSelect(node);
+                        } else if (node.childElementCount > 0 && node.tagName !== 'OPTION') {
+                            const selects = node.getElementsByTagName('select');
+                            for (let k = 0; k < selects.length; k++) {
+                                initTomSelect(selects[k]);
                             }
                         }
-                    });
-                });
+                    }
+                }
             });
 
             observer.observe(document.body, { childList: true, subtree: true });

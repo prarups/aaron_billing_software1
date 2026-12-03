@@ -380,6 +380,21 @@
     let currentTotalDiff = 0;
     let currentReplacementIsCombo = false;
     let comboEligibleProductIds = [];
+    let comboEligibleBarcodes = [];
+    let billComboPriceById = {};
+    let billComboPriceByBarcode = {};
+
+    function getEffectiveReplacementPrice(prodId, barcode, fallbackMrp) {
+        const idKey = String(prodId || '');
+        const bcKey = String(barcode || '').trim();
+        if (idKey && billComboPriceById[idKey] !== undefined) {
+            return billComboPriceById[idKey];
+        }
+        if (bcKey && billComboPriceByBarcode[bcKey] !== undefined) {
+            return billComboPriceByBarcode[bcKey];
+        }
+        return parseFloat(fallbackMrp) || 0;
+    }
 
     const returnedItemsBody = document.getElementById('returnedItemsBody');
     const replacementItemsBody = document.getElementById('replacementItemsBody');
@@ -526,6 +541,22 @@
 
     function populateItems(items) {
         currentItems = items;
+        billComboPriceById = {};
+        billComboPriceByBarcode = {};
+        items.forEach(item => {
+            if (item.is_combo) {
+                billComboPriceById[String(item.product_id)] = parseFloat(item.unit_price);
+                if (item.product_barcode) {
+                    billComboPriceByBarcode[String(item.product_barcode).trim()] = parseFloat(item.unit_price);
+                }
+                (item.combo_eligible_products || []).forEach(ep => {
+                    billComboPriceById[String(ep.id)] = parseFloat(ep.price);
+                    if (ep.barcode) {
+                        billComboPriceByBarcode[String(ep.barcode).trim()] = parseFloat(ep.price);
+                    }
+                });
+            }
+        });
         itemSelect.innerHTML = '<option value="">-- Select product to return --</option>';
         
         const tbody = document.getElementById('purchasedProductsBody');
@@ -551,6 +582,7 @@
             opt.setAttribute('data-is-combo', item.is_combo);
             opt.setAttribute('data-combo-name', item.combo_name);
             opt.setAttribute('data-combo-eligible-ids', JSON.stringify(item.combo_eligible_product_ids || []));
+            opt.setAttribute('data-combo-eligible-barcodes', JSON.stringify(item.combo_eligible_barcodes || []));
             opt.setAttribute('data-combo-tiers', JSON.stringify(item.combo_tiers || []));
             opt.setAttribute('data-combo-eligible-products', JSON.stringify(item.combo_eligible_products || []));
             
@@ -607,6 +639,7 @@
                 item.product_id = parseInt(opt.getAttribute('data-product-id'));
                 item.is_combo = opt.getAttribute('data-is-combo') === 'true';
                 item.combo_eligible_ids = safeJsonParse(opt.getAttribute('data-combo-eligible-ids'), []);
+                item.combo_eligible_barcodes = safeJsonParse(opt.getAttribute('data-combo-eligible-barcodes'), []);
             }
         });
 
@@ -672,7 +705,8 @@
         const comboEligibleProducts = safeJsonParse(opt.getAttribute('data-combo-eligible-products'), []);
 
         currentReplacementIsCombo = isCombo;
-        comboEligibleProductIds = isCombo ? comboEligibleProducts.map(p => p.id) : [];
+        comboEligibleProductIds = isCombo ? safeJsonParse(opt.getAttribute('data-combo-eligible-ids'), []) : [];
+        comboEligibleBarcodes = isCombo ? safeJsonParse(opt.getAttribute('data-combo-eligible-barcodes'), []) : [];
         
         replacementProductSelect.innerHTML = '<option value="">-- Choose exchange item --</option>';
         replacementQtyInput.value = qtyInput.value;
@@ -697,9 +731,10 @@
             }
             
             if (comboEligibleProducts && comboEligibleProducts.length > 0) {
-                comboProductsDiv.innerHTML = comboEligibleProducts.map(p => 
-                    `<div class="mb-0.5 text-primary"><i class="bi bi-check2 me-1"></i><strong>${p.name}</strong> (${p.barcode}) - ₹${p.price}</div>`
-                ).join('');
+                comboProductsDiv.innerHTML = comboEligibleProducts.map(p => {
+                    const priceNote = (p.mrp && p.mrp > p.price) ? `₹${p.price} <span class="text-muted text-decoration-line-through small">₹${p.mrp}</span> <span class="badge bg-success-subtle text-success" style="font-size:0.65rem;">Combo Rate</span>` : `₹${p.price}`;
+                    return `<div class="mb-0.5 text-primary"><i class="bi bi-check2 me-1"></i><strong>${p.name}</strong> (${p.barcode}) - ${priceNote}</div>`;
+                }).join('');
             } else {
                 comboProductsDiv.innerHTML = '<span class="text-muted small italic">No products configured</span>';
             }
@@ -708,9 +743,11 @@
             comboEligibleProducts.forEach(p => {
                 const o = document.createElement('option');
                 o.value = p.id;
-                o.textContent = `${p.name} - ${p.barcode || 'N/A'} (Stock: ${p.stock !== undefined ? p.stock : 'N/A'} | Price: ₹${p.price})`;
+                const priceLabel = (p.mrp && p.mrp > p.price) ? `Combo Rate: ₹${p.price} | MRP: ₹${p.mrp}` : `Price: ₹${p.price}`;
+                o.textContent = `${p.name} - ${p.barcode || 'N/A'} (Stock: ${p.stock !== undefined ? p.stock : 'N/A'} | ${priceLabel})`;
                 o.setAttribute('data-price', p.price);
                 o.setAttribute('data-name', p.name);
+                o.setAttribute('data-barcode', p.barcode || '');
                 o.setAttribute('data-stock', p.stock !== undefined ? p.stock : 0);
                 replacementProductSelect.appendChild(o);
             });
@@ -809,8 +846,12 @@
         addReplacementItemBtn.classList.remove('opacity-50');
         replacementProductInfo.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>In stock: ${effectiveStock - existingRepQty} available</span>`;
 
-        // For combo swaps (replacement is within the same combo group) → Diff is ₹0
-        const isComboSwap = currentReplacementIsCombo && comboEligibleProductIds.includes(parseInt(replacementOpt.value));
+        // For combo swaps (replacement is within the same combo group by ID or barcode) → Diff is ₹0
+        const repBarcode = (replacementOpt.getAttribute('data-barcode') || '').trim();
+        const isComboSwap = currentReplacementIsCombo && (
+            comboEligibleProductIds.includes(parseInt(replacementOpt.value)) ||
+            (repBarcode && comboEligibleBarcodes.includes(repBarcode))
+        );
         if (isComboSwap) {
             priceDiffLabel.textContent = 'Diff: ₹0';
             priceDiffLabel.className = 'w-100 p-2 rounded-pill bg-primary bg-opacity-10 text-center fw-bold text-primary small';
@@ -891,7 +932,8 @@
                 action_type: actionType,
                 product_id: parseInt(opt.getAttribute('data-product-id')),
                 is_combo: opt.getAttribute('data-is-combo') === 'true',
-                combo_eligible_ids: safeJsonParse(opt.getAttribute('data-combo-eligible-ids'), [])
+                combo_eligible_ids: safeJsonParse(opt.getAttribute('data-combo-eligible-ids'), []),
+                combo_eligible_barcodes: safeJsonParse(opt.getAttribute('data-combo-eligible-barcodes'), [])
             });
         }
 
@@ -934,6 +976,7 @@
             replacementItems.push({
                 product_id: repProductId,
                 name: repOpt.getAttribute('data-name'),
+                barcode: (repOpt.getAttribute('data-barcode') || '').trim(),
                 price: repPrice,
                 quantity: repQty,
                 stock: repStock
@@ -967,7 +1010,11 @@
                 const repItem = repQueue[j];
                 if (repItem.remainingQty <= 0) continue;
 
-                const isComboDirectSwap = retItem.combo_eligible_ids && retItem.combo_eligible_ids.includes(parseInt(repItem.product_id));
+                const repBc = (repItem.barcode || '').trim();
+                const isComboDirectSwap = (
+                    (retItem.combo_eligible_ids && retItem.combo_eligible_ids.includes(parseInt(repItem.product_id))) ||
+                    (repBc && retItem.combo_eligible_barcodes && retItem.combo_eligible_barcodes.includes(repBc))
+                );
                 if (isComboDirectSwap) {
                     const pairQty = Math.min(retItem.remainingQty, repItem.remainingQty);
                     backendItems.push({
@@ -1002,7 +1049,11 @@
             if (repItem.remainingQty <= 0) { repIdx++; continue; }
 
             const pairQty = Math.min(retItem.remainingQty, repItem.remainingQty);
-            const isComboDirectSwap = retItem.is_combo && retItem.combo_eligible_ids && retItem.combo_eligible_ids.includes(parseInt(repItem.product_id));
+            const repBc = (repItem.barcode || '').trim();
+            const isComboDirectSwap = retItem.is_combo && (
+                (retItem.combo_eligible_ids && retItem.combo_eligible_ids.includes(parseInt(repItem.product_id))) ||
+                (repBc && retItem.combo_eligible_barcodes && retItem.combo_eligible_barcodes.includes(repBc))
+            );
             const pairDiff = isComboDirectSwap ? 0 : (repItem.price * pairQty) - (retItem.price * pairQty);
 
             backendItems.push({
@@ -1351,11 +1402,15 @@
             })
             .then(p => {
                 replacementProductSelect.innerHTML = '';
+                const effectivePrice = getEffectiveReplacementPrice(p.id, p.barcode, p.price);
+                const isComboRate = effectivePrice < parseFloat(p.price);
+                const priceLabel = isComboRate ? `Combo Rate: ₹${effectivePrice} | MRP: ₹${p.price}` : `Price: ₹${effectivePrice}`;
                 const o = document.createElement('option');
                 o.value = p.id;
-                o.textContent = `${p.name} - ${p.barcode || 'N/A'} (Stock: ${p.stock} | Price: ₹${p.price})`;
-                o.setAttribute('data-price', p.price);
+                o.textContent = `${p.name} - ${p.barcode || 'N/A'} (Stock: ${p.stock} | ${priceLabel})`;
+                o.setAttribute('data-price', effectivePrice);
                 o.setAttribute('data-name', p.name);
+                o.setAttribute('data-barcode', p.barcode || '');
                 o.setAttribute('data-stock', p.stock);
                 replacementProductSelect.appendChild(o);
                 replacementProductSelect.value = p.id;
