@@ -212,14 +212,22 @@ def attendance_dashboard(request):
         
     return render(request, 'attendance/dashboard.html', context)
 
+def _parse_coord(val):
+    if val is None or val == '':
+        return None
+    try:
+        return Decimal(str(round(float(val), 6)))
+    except (ValueError, TypeError, Exception):
+        return None
+
 @login_required
 def check_in(request):
     if request.method == 'POST':
         try:
             data = json.loads(request.body)
             photo_data = data.get('photo')
-            lat = data.get('lat')
-            lng = data.get('lng')
+            lat = _parse_coord(data.get('lat'))
+            lng = _parse_coord(data.get('lng'))
             
             today = timezone.localdate()
             
@@ -238,13 +246,15 @@ def check_in(request):
             if not branch:
                 # If active_branch is not set, use the first branch assigned to them
                 branch = request.user.branches.first()
+                if not branch and (is_owner(request.user) or getattr(request.user, 'has_all_branches', False)):
+                    branch = Branch.objects.first()
                 if not branch:
                     return JsonResponse({'success': False, 'message': 'No branch assigned to user. Please contact admin.'})
             
             # Check-in time threshold for late mark (using user's specific shift and grace period)
             now = timezone.localtime(timezone.now())
             # Tiered late / half-day / absent status evaluation
-            shift_start = request.user.shift_start_time
+            shift_start = request.user.shift_start_time or datetime.time(9, 0)
             global_policy = GlobalPermissionPolicy.get_policy()
             grace_mins = global_policy.grace_period_minutes
             
@@ -317,8 +327,8 @@ def mid_day_check(request):
         try:
             data = json.loads(request.body)
             photo_data = data.get('photo')
-            lat = data.get('lat')
-            lng = data.get('lng')
+            lat = _parse_coord(data.get('lat'))
+            lng = _parse_coord(data.get('lng'))
             
             today = timezone.localdate()
             
@@ -372,8 +382,8 @@ def check_out(request):
         try:
             data = json.loads(request.body)
             photo_data = data.get('photo')
-            lat = data.get('lat')
-            lng = data.get('lng')
+            lat = _parse_coord(data.get('lat'))
+            lng = _parse_coord(data.get('lng'))
             
             today = timezone.localdate()
             
@@ -1697,6 +1707,11 @@ def salary_advance_list(request):
         return redirect('attendance:dashboard')
 
     today = timezone.localdate()
+    if today.month == 1:
+        prev_month, prev_year = 12, today.year - 1
+    else:
+        prev_month, prev_year = today.month - 1, today.year
+
     selected_month = int(request.GET.get('month', today.month))
     selected_year = int(request.GET.get('year', today.year))
     if (selected_year, selected_month) > (today.year, today.month):
@@ -1801,6 +1816,12 @@ def salary_advance_list(request):
         'selected_month': selected_month,
         'selected_year': selected_year,
         'selected_month_name': calendar.month_name[selected_month],
+        'prev_month': prev_month,
+        'prev_year': prev_year,
+        'prev_month_name': calendar.month_name[prev_month],
+        'curr_month': today.month,
+        'curr_year': today.year,
+        'curr_month_name': calendar.month_name[today.month],
         'today_date_str': today.strftime('%Y-%m-%d'),
         'months': range(1, 13),
         'years': range(today.year - 2, today.year + 1),

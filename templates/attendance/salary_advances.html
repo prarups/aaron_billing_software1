@@ -418,9 +418,9 @@
         <div class="col-md-4">
             <div class="sa-kpi">
                 <div>
-                    <div class="sa-kpi-label">Pending Settlement</div>
+                    <div class="sa-kpi-label">Given · To Adjust in Salary</div>
                     <div class="sa-kpi-val" style="color: #d97706;">₹ {{ total_pending|floatformat:2 }}</div>
-                    <div class="sa-kpi-sub">Auto-settles when Pay Slip is marked Paid</div>
+                    <div class="sa-kpi-sub">Already paid to staff; settles when Pay Slip is Paid</div>
                 </div>
                 <div class="sa-kpi-icon" style="background: #fef3c7; color: #d97706;">
                     <i class="bi bi-hourglass-split"></i>
@@ -430,9 +430,9 @@
         <div class="col-md-4">
             <div class="sa-kpi">
                 <div>
-                    <div class="sa-kpi-label">Settled ({{ selected_month_name }})</div>
+                    <div class="sa-kpi-label">Settled in Salary ({{ selected_month_name }})</div>
                     <div class="sa-kpi-val text-success">₹ {{ total_settled|floatformat:2 }}</div>
-                    <div class="sa-kpi-sub">Equalized within same month salary</div>
+                    <div class="sa-kpi-sub">Adjusted &amp; equalized in {{ selected_month_name }} salary</div>
                 </div>
                 <div class="sa-kpi-icon" style="background: #d1fae5; color: #059669;">
                     <i class="bi bi-check2-circle"></i>
@@ -462,6 +462,27 @@
                         <input type="hidden" name="month" value="{{ selected_month }}">
                         <input type="hidden" name="year" value="{{ selected_year }}">
                         <input type="hidden" name="user_id" id="advUserIdInput" value="">
+
+                        <!-- 1-Click Salary Month Switcher (Supports 1st–20th Payout Window for Previous Month Salary) -->
+                        <div class="mb-3">
+                            <label class="sa-label">
+                                <i class="bi bi-calendar2-check me-1 text-primary"></i>Adjust Against Salary Month
+                            </label>
+                            <div class="d-grid gap-1.5" style="grid-template-columns: 1fr 1fr;">
+                                <a href="?month={{ prev_month }}&year={{ prev_year }}"
+                                   class="btn btn-sm fw-bold text-decoration-none py-1.5 px-2 text-center {% if selected_month == prev_month and selected_year == prev_year %}btn-primary text-white shadow-sm{% else %}btn-outline-secondary bg-white text-dark{% endif %}"
+                                   style="border-radius: 10px; font-size: 0.72rem; {% if selected_month == prev_month and selected_year == prev_year %}background: #4f46e5; border-color: #4f46e5;{% else %}border-color: #cbd5e1;{% endif %}">
+                                    {{ prev_month_name|slice:":3" }} {{ prev_year }}
+                                    <span class="d-block fw-normal" style="font-size: 0.61rem; opacity: 0.85;">Prev Salary (1–20 window)</span>
+                                </a>
+                                <a href="?month={{ curr_month }}&year={{ curr_year }}"
+                                   class="btn btn-sm fw-bold text-decoration-none py-1.5 px-2 text-center {% if selected_month == curr_month and selected_year == curr_year %}btn-primary text-white shadow-sm{% else %}btn-outline-secondary bg-white text-dark{% endif %}"
+                                   style="border-radius: 10px; font-size: 0.72rem; {% if selected_month == curr_month and selected_year == curr_year %}background: #4f46e5; border-color: #4f46e5;{% else %}border-color: #cbd5e1;{% endif %}">
+                                    {{ curr_month_name|slice:":3" }} {{ curr_year }}
+                                    <span class="d-block fw-normal" style="font-size: 0.61rem; opacity: 0.85;">Current Month Salary</span>
+                                </a>
+                            </div>
+                        </div>
 
                         <!-- Searchable Employee Picker (Search by Name, Username, or Employee ID) -->
                         <div class="mb-3 sa-emp-picker" id="empPickerRoot">
@@ -654,8 +675,8 @@
                             <label class="sa-label">Status</label>
                             <select name="status_adv" class="form-select sa-select w-100" onchange="this.form.submit()">
                                 <option value="">All Status</option>
-                                <option value="pending" {% if status_adv == 'pending' %}selected{% endif %}>Pending</option>
-                                <option value="settled" {% if status_adv == 'settled' %}selected{% endif %}>Settled</option>
+                                <option value="pending" {% if status_adv == 'pending' %}selected{% endif %}>Given · To Adjust</option>
+                                <option value="settled" {% if status_adv == 'settled' %}selected{% endif %}>Settled in Salary</option>
                             </select>
                         </div>
                         <div class="col-6 col-sm-8 col-xl-3">
@@ -729,9 +750,9 @@
                                 </td>
                                 <td>
                                     {% if adv.status == 'settled' %}
-                                        <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background-color: #d1fae5; color: #047857; border: 1px solid #a7f3d0; font-size: 0.65rem;"><i class="bi bi-check-circle-fill me-1"></i>Settled</span>
+                                        <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background-color: #d1fae5; color: #047857; border: 1px solid #a7f3d0; font-size: 0.65rem;" title="Adjusted &amp; equalized when this month's Pay Slip was marked Paid"><i class="bi bi-check-circle-fill me-1"></i>Settled in Salary</span>
                                     {% else %}
-                                        <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background-color: #fef3c7; color: #b45309; border: 1px solid #fde68a; font-size: 0.65rem;"><i class="bi bi-hourglass-split me-1"></i>Pending</span>
+                                        <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background-color: #fef3c7; color: #b45309; border: 1px solid #fde68a; font-size: 0.65rem;" title="Advance already given to staff; waiting to be adjusted when this month's Pay Slip is marked Paid"><i class="bi bi-cash-coin me-1"></i>Given · To Adjust</span>
                                     {% endif %}
                                 </td>
                                 <td class="pe-3 text-end text-nowrap">

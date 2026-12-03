@@ -252,9 +252,9 @@
                                         <span class="text-muted d-block" style="font-size: 0.65rem;">{{ adv.date_given|date:"d M Y" }} &middot; {{ adv.get_payment_mode_display }}{% if adv.notes %} &middot; {{ adv.notes|truncatechars:25 }}{% endif %}</span>
                                     </div>
                                     {% if adv.status == 'settled' %}
-                                        <span class="badge rounded-pill px-2 py-0.5" style="background-color: #d1fae5; color: #047857; font-size: 0.62rem;">Settled</span>
+                                        <span class="badge rounded-pill px-2 py-0.5" style="background-color: #d1fae5; color: #047857; font-size: 0.62rem;">Settled in Salary</span>
                                     {% else %}
-                                        <span class="badge rounded-pill px-2 py-0.5" style="background-color: #fef3c7; color: #b45309; font-size: 0.62rem;">Pending</span>
+                                        <span class="badge rounded-pill px-2 py-0.5" style="background-color: #fef3c7; color: #b45309; font-size: 0.62rem;">Given · To Adjust</span>
                                     {% endif %}
                                 </div>
                             {% endfor %}

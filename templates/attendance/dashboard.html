@@ -1190,74 +1190,100 @@
         }
 
         const postData = () => {
-            playShutterAudio();
-            overlay.classList.remove('d-none');
-            overlay.classList.add('d-flex');
-            submitBtn.disabled = true;
-            submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1.5"></span> Submitting...';
+            try {
+                playShutterAudio();
+                if (overlay) {
+                    overlay.classList.remove('d-none');
+                    overlay.classList.add('d-flex');
+                }
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1.5"></span> Submitting...';
+                }
 
-            let endpoint = '';
-            if (currentVerificationType === 'check_in') endpoint = "{% url 'attendance:check_in' %}";
-            else if (currentVerificationType === 'mid_day') endpoint = "{% url 'attendance:mid_day' %}";
-            else if (currentVerificationType === 'check_out') endpoint = "{% url 'attendance:check_out' %}";
+                let endpoint = '';
+                if (currentVerificationType === 'check_in') endpoint = "{% url 'attendance:check_in' %}";
+                else if (currentVerificationType === 'mid_day') endpoint = "{% url 'attendance:mid_day' %}";
+                else if (currentVerificationType === 'check_out') endpoint = "{% url 'attendance:check_out' %}";
 
-            function getCSRFToken() {
-                const cookieValue = document.cookie
-                    .split('; ')
-                    .find(row => row.startsWith('csrftoken='))
-                    ?.split('=')[1];
-                return cookieValue || '{{ csrf_token }}';
-            }
+                function getCSRFToken() {
+                    const cookieValue = document.cookie
+                        .split('; ')
+                        .find(row => row.startsWith('csrftoken='))
+                        ?.split('=')[1];
+                    return cookieValue || '{{ csrf_token }}';
+                }
 
-            fetch(endpoint, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRFToken': getCSRFToken()
-                },
-                body: JSON.stringify({
-                    photo: dataURL,
-                    lat: userLatitude,
-                    lng: userLongitude
+                const safeLat = (userLatitude !== null && userLatitude !== undefined && !isNaN(userLatitude)) ? Number(Number(userLatitude).toFixed(6)) : null;
+                const safeLng = (userLongitude !== null && userLongitude !== undefined && !isNaN(userLongitude)) ? Number(Number(userLongitude).toFixed(6)) : null;
+
+                fetch(endpoint, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': getCSRFToken()
+                    },
+                    body: JSON.stringify({
+                        photo: finalDataURL,
+                        lat: safeLat,
+                        lng: safeLng
+                    })
                 })
-            })
-            .then(async response => {
-                overlay.classList.add('d-none');
-                overlay.classList.remove('d-flex');
-                submitBtn.disabled = false;
-
-                let data;
-                try {
-                    data = await response.json();
-                } catch(e) {
-                    if (response.status === 403) {
-                        showErrorToast("Session expired or permission denied. Please refresh.");
-                    } else {
-                        showErrorToast(`Server responded with status ${response.status}. Please retry.`);
+                .then(async response => {
+                    if (overlay) {
+                        overlay.classList.add('d-none');
+                        overlay.classList.remove('d-flex');
                     }
-                    submitBtn.innerHTML = '<i class="bi bi-camera-fill me-1"></i> Retry Capture';
-                    return;
+                    if (submitBtn) submitBtn.disabled = false;
+
+                    let data;
+                    try {
+                        data = await response.json();
+                    } catch(e) {
+                        if (response.status === 403) {
+                            showErrorToast("Session expired or permission denied. Please refresh.");
+                        } else {
+                            showErrorToast(`Server responded with status ${response.status}. Please retry.`);
+                        }
+                        if (submitBtn) submitBtn.innerHTML = '<i class="bi bi-camera-fill me-1"></i> Retry Capture';
+                        return;
+                    }
+                    
+                    if (data.success) {
+                        stopModalCamera();
+                        if (cameraModalObj) cameraModalObj.hide();
+                        showSuccessToast(data.message, () => {
+                            location.reload();
+                        });
+                    } else {
+                        showErrorToast(data.message || "Verification failed.");
+                        if (submitBtn) submitBtn.innerHTML = '<i class="bi bi-camera-fill me-1"></i> Retry Capture';
+                    }
+                })
+                .catch(err => {
+                    if (overlay) {
+                        overlay.classList.add('d-none');
+                        overlay.classList.remove('d-flex');
+                    }
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.innerHTML = '<i class="bi bi-camera-fill me-1"></i> Retry Capture';
+                    }
+                    console.error("AJAX Error:", err);
+                    showErrorToast("Connection error. Please check your network and retry.");
+                });
+            } catch (syncErr) {
+                if (overlay) {
+                    overlay.classList.add('d-none');
+                    overlay.classList.remove('d-flex');
                 }
-                
-                if (data.success) {
-                    stopModalCamera();
-                    if (cameraModalObj) cameraModalObj.hide();
-                    showSuccessToast(data.message, () => {
-                        location.reload();
-                    });
-                } else {
-                    showErrorToast(data.message || "Verification failed.");
+                if (submitBtn) {
+                    submitBtn.disabled = false;
                     submitBtn.innerHTML = '<i class="bi bi-camera-fill me-1"></i> Retry Capture';
                 }
-            })
-            .catch(err => {
-                overlay.classList.add('d-none');
-                overlay.classList.remove('d-flex');
-                submitBtn.disabled = false;
-                console.error("AJAX Error:", err);
-                showErrorToast("Connection error. Please check your network and retry.");
-                submitBtn.innerHTML = '<i class="bi bi-camera-fill me-1"></i> Retry Capture';
-            });
+                console.error("Verification submit error:", syncErr);
+                showErrorToast("Failed to submit verification. Please retry.");
+            }
         };
 
         if (userLatitude && userLongitude) {
