@@ -577,7 +577,7 @@
                         <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1.5 fw-bold" style="font-size: 0.72rem;">
                             Total Staff: {{ total_staff_count }}
                         </span>
-                        <a href="?date={{ selected_date_str }}&branch={{ selected_branch_id }}&status={{ status_filter }}&q={{ q_search }}&export=csv" class="btn btn-sm btn-outline-success rounded-pill px-3 py-1.5 fw-bold text-decoration-none d-flex align-items-center gap-1.5 shadow-xs" style="font-size: 0.78rem;">
+                        <a href="?date={{ selected_date_str }}&branch={{ selected_branch_id }}&status={{ status_filter }}&q={{ q_search|urlencode }}&export=csv" class="btn btn-sm btn-outline-success rounded-pill px-3 py-1.5 fw-bold text-decoration-none d-flex align-items-center gap-1.5 shadow-xs" style="font-size: 0.78rem;">
                             <i class="bi bi-file-earmark-spreadsheet-fill me-1"></i> Export CSV
                         </a>
                     </div>

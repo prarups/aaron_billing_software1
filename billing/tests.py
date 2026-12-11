@@ -462,19 +462,7 @@ class ExchangePolicyTests(TestCase):
         from billing.forms import ReturnCreateForm
         import json
 
-        # Cheap exchange should fail validation
-        data_cheap = {
-            'invoice_id': self.bill.invoice_number,
-            'reason': 'Too small',
-            'return_items': json.dumps([{
-                'id': self.item_normal.id,
-                'quantity': 1,
-                'condition': 'GOOD',
-                'replacement_product_id': self.product_normal_cheap.id,
-                'replacement_quantity': 1
-            }])
-        }
-        # Cheaper product exchange should pass validation (and issue refund / credit note / price diff)
+        # Cheaper product exchange should FAIL validation under No Refund Policy
         data_cheap = {
             'invoice_id': self.bill.invoice_number,
             'reason': 'Too small',
@@ -487,7 +475,40 @@ class ExchangePolicyTests(TestCase):
             }])
         }
         form_cheap = ReturnCreateForm(data=data_cheap)
-        self.assertTrue(form_cheap.is_valid())
+        self.assertFalse(form_cheap.is_valid())
+        self.assertIn('No Refund Policy', form_cheap.errors['__all__'][0])
+        self.assertIn('add more replacement items', form_cheap.errors['__all__'][0])
+
+        # Adding multiple cheaper replacement items whose combined total >= returned value should PASS
+        data_cheap_multi = {
+            'invoice_id': self.bill.invoice_number,
+            'reason': 'Exchange for 2 cheaper items',
+            'return_items': json.dumps([{
+                'id': self.item_normal.id,
+                'quantity': 1,
+                'condition': 'GOOD',
+                'replacement_product_id': self.product_normal_cheap.id,
+                'replacement_quantity': 2
+            }])
+        }
+        form_cheap_multi = ReturnCreateForm(data=data_cheap_multi)
+        self.assertTrue(form_cheap_multi.is_valid(), form_cheap_multi.errors)
+
+        # Blank / whitespace reason should fail validation (Reason for Return is mandatory)
+        data_no_reason = {
+            'invoice_id': self.bill.invoice_number,
+            'reason': '   ',
+            'return_items': json.dumps([{
+                'id': self.item_normal.id,
+                'quantity': 1,
+                'condition': 'GOOD',
+                'replacement_product_id': self.product_normal.id,
+                'replacement_quantity': 1
+            }])
+        }
+        form_no_reason = ReturnCreateForm(data=data_no_reason)
+        self.assertFalse(form_no_reason.is_valid())
+        self.assertIn('reason', form_no_reason.errors)
 
         # Equal price exchange should pass validation
         data_equal = {
@@ -969,5 +990,82 @@ class AdminBillEditTests(TestCase):
         self.assertIn('Updated Customer', csv_content)
         self.assertIn('Item B', csv_content)
         self.assertNotIn('Original Customer', csv_content)
+
+
+class RegionalManagerSalesReportBranchFilterTests(TestCase):
+    def setUp(self):
+        self.branch1 = Branch.objects.create(name='Branch Alpha', location='Loc 1', invoice_prefix='BA')
+        self.branch2 = Branch.objects.create(name='Branch Beta', location='Loc 2', invoice_prefix='BB')
+        self.rm = User.objects.create_user(
+            username='rm_user',
+            password='password123',
+            role='regional_manager',
+            active_branch=self.branch1,
+        )
+        self.bill_b1 = Bill.objects.create(
+            branch=self.branch1,
+            staff=self.rm,
+            customer_name='Alpha Customer',
+            payment_method='cash',
+            total_amount=500,
+            cash_amount=500,
+        )
+        self.bill_b2 = Bill.objects.create(
+            branch=self.branch2,
+            staff=self.rm,
+            customer_name='Beta Customer',
+            payment_method='online',
+            total_amount=700,
+            online_amount=700,
+        )
+
+    def test_regional_manager_can_select_branch_and_switch_back_to_all_branches(self):
+        self.client.force_login(self.rm)
+
+        # 1. Select a specific branch
+        res_b1 = self.client.get(reverse('owner_bill_list'), {'branch': str(self.branch1.id)})
+        self.assertEqual(res_b1.status_code, 200)
+        self.assertEqual(res_b1.context['selected_branch'], str(self.branch1.id))
+        bills_b1 = res_b1.context['page_obj'].object_list
+        self.assertIn(self.bill_b1, bills_b1)
+        self.assertNotIn(self.bill_b2, bills_b1)
+
+        # 2. Switch back to "All Branches" (branch="")
+        res_all = self.client.get(reverse('owner_bill_list'), {'branch': ''})
+        self.assertEqual(res_all.status_code, 200)
+        self.assertEqual(res_all.context['selected_branch'], '')
+        bills_all = res_all.context['page_obj'].object_list
+        self.assertIn(self.bill_b1, bills_all)
+        self.assertIn(self.bill_b2, bills_all)
+        self.assertContains(res_all, '<option value="" selected>All Branches</option>')
+
+    def test_regional_manager_all_branches_csv_exports(self):
+        self.client.force_login(self.rm)
+
+        sales_csv = self.client.get(reverse('export_sales_csv'), {'branch': ''})
+        self.assertEqual(sales_csv.status_code, 200)
+        self.assertIn('Sales_Report_All_Branches_', sales_csv['Content-Disposition'])
+        content = sales_csv.content.decode('utf-8')
+        self.assertIn('Alpha Customer', content)
+        self.assertIn('Beta Customer', content)
+
+        gst_csv = self.client.get(reverse('export_gst_mis_csv'), {'branch': ''})
+        self.assertEqual(gst_csv.status_code, 200)
+        self.assertIn('GST_MIS_All_Branches_', gst_csv['Content-Disposition'])
+        gst_content = gst_csv.content.decode('utf-8')
+        self.assertIn('Branch Alpha', gst_content)
+        self.assertIn('Branch Beta', gst_content)
+
+    def test_regional_manager_all_branches_active_branch_not_overwritten(self):
+        self.rm.active_branch = None
+        self.rm.save(update_fields=['active_branch'])
+        self.client.force_login(self.rm)
+
+        res = self.client.get(reverse('owner_bill_list'))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.context['selected_branch'], '')
+        self.rm.refresh_from_db()
+        self.assertIsNone(self.rm.active_branch)
+
 
 

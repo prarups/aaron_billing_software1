@@ -56,13 +56,15 @@ class ReturnCreateForm(forms.Form):
     )
     reason = forms.CharField(
         label='Reason for Return',
+        required=True,
+        error_messages={'required': 'Please enter a reason for return.'},
         widget=forms.Textarea(attrs={
             'class': 'form-control border-0 bg-light',
             'rows': 3,
-            'placeholder': 'Why is this product being returned?',
+            'placeholder': 'Why is this product being returned? (Required)',
             'style': 'border-radius: 1rem;',
+            'required': 'required',
         }),
-        required=False,
     )
     return_items = forms.CharField(
         widget=forms.HiddenInput(attrs={
@@ -109,6 +111,12 @@ class ReturnCreateForm(forms.Form):
         except (Bill.DoesNotExist, ValueError):
             raise forms.ValidationError('Invoice not found.')
         return bill
+
+    def clean_reason(self):
+        reason = (self.cleaned_data.get('reason') or '').strip()
+        if not reason:
+            raise forms.ValidationError('Please enter a reason for return.')
+        return reason
 
     def clean_bill_item(self):
         bill_item_id = self.cleaned_data.get('bill_item')
@@ -377,6 +385,13 @@ class ReturnCreateForm(forms.Form):
             })
 
         total_difference = total_replacement_value - total_returned_value
+        if total_difference < 0:
+            shortfall = abs(total_difference)
+            raise forms.ValidationError(
+                f'No Refund Policy: Total replacement value (₹{total_replacement_value:.0f}) is less than '
+                f'total returned value (₹{total_returned_value:.0f}) by ₹{shortfall:.0f}. '
+                f'Please add more replacement items worth at least ₹{shortfall:.0f} to equal or exceed the returned value.'
+            )
         if total_difference > 0:
             payment_method = cleaned.get('payment_method', 'cash') or 'cash'
             cash_amount = cleaned.get('cash_amount', 0) or 0
@@ -402,6 +417,7 @@ class ReturnCreateForm(forms.Form):
             cleaned['online_amount'] = 0
 
         cleaned['validated_return_items'] = validated_items
+        cleaned['_combo_context'] = (combo_eligible_by_item, combo_unit_price_by_id, combo_unit_price_by_barcode)
         return cleaned
 
     def save(self, user):
@@ -409,11 +425,15 @@ class ReturnCreateForm(forms.Form):
         reason = self.cleaned_data['reason']
         validated_items = self.cleaned_data['validated_return_items']
 
-        # Pre-calculate positive difference totals for payment allocation (using bill combo pricing)
-        bill_items_cache = list(bill.items.select_related('product', 'combo_group').all())
-        combo_eligible_by_item, combo_unit_price_by_id, combo_unit_price_by_barcode = self._build_bill_combo_context(
-            bill, bill_items_cache
-        )
+        # Reuse precomputed combo context from clean() (eliminates 3-5 duplicate DB queries on POST)
+        cached_ctx = self.cleaned_data.get('_combo_context')
+        if cached_ctx:
+            combo_eligible_by_item, combo_unit_price_by_id, combo_unit_price_by_barcode = cached_ctx
+        else:
+            bill_items_cache = list(bill.items.select_related('product', 'combo_group').all())
+            combo_eligible_by_item, combo_unit_price_by_id, combo_unit_price_by_barcode = self._build_bill_combo_context(
+                bill, bill_items_cache
+            )
 
         total_positive_difference = 0
         positive_diff_items_count = 0

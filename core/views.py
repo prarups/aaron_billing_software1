@@ -1167,20 +1167,38 @@ def stock_pivot_report(request):
         low_stock_count=Count('productregistry', filter=Q(productregistry__stock_quantity__gt=0, productregistry__stock_quantity__lte=F('productregistry__low_stock_threshold')))
     ).order_by(F('code').asc(nulls_last=True), 'id')
     
+    accessible_branches_list = list(accessible_branches)
+    request.user._accessible_branches_list_cache = accessible_branches_list
+
     branch_id = request.GET.get('branch', '').strip()
     stock_status = request.GET.get('stock_status', 'all').strip()
     
     selected_branch = None
     if branch_id:
         try:
-            selected_branch = accessible_branches.get(id=int(branch_id))
-        except (ValueError, Branch.DoesNotExist):
+            target_bid = int(branch_id)
+            selected_branch = next((b for b in accessible_branches_list if b.id == target_bid), None)
+        except ValueError:
             pass
 
-    if selected_branch:
-        active_branches = [selected_branch]
-    else:
-        active_branches = list(accessible_branches)
+    # All Branches overview page only renders branch cards — skip unused product/transaction queries
+    if not selected_branch:
+        return render(request, 'core/stock_pivot_report.html', {
+            'branches': accessible_branches_list,
+            'accessible_branches': accessible_branches_list,
+            'selected_branch': None,
+            'report_data': [],
+            'page_obj': None,
+            'start_date': start_date.isoformat(),
+            'end_date': end_date.isoformat(),
+            'show_op': True,
+            'show_in': True,
+            'show_out': True,
+            'stock_status': stock_status,
+            'branch_stats': {},
+        })
+
+    active_branches = [selected_branch]
 
     products_qs = Product.objects.filter(branches__in=active_branches)
     if q:
@@ -1391,7 +1409,7 @@ def stock_pivot_report(request):
 
     return render(request, 'core/stock_pivot_report.html', {
         'branches': active_branches,
-        'accessible_branches': accessible_branches,
+        'accessible_branches': accessible_branches_list,
         'selected_branch': selected_branch,
         'report_data': report_data,
         'page_obj': page_obj,
@@ -1682,6 +1700,282 @@ def export_stock_pivot_excel(request):
         ])
 
     wb.save(response)
+    return response
+
+
+@login_required
+def export_stock_ledger_csv(request):
+    """Fast CSV export of product-wise Stock Ledger details across All Branches (or a selected branch)."""
+    if not (request.user.is_owner() or request.user.is_manager()):
+        return redirect('dashboard')
+
+    import csv
+    import datetime
+    import re
+    from django.db.models import Sum, Q, F
+    from django.http import HttpResponse
+    from django.utils import timezone
+
+    q = request.GET.get('q', '').strip()
+    from_date_str = request.GET.get('from_date', '').strip()
+    to_date_str = request.GET.get('to_date', '').strip()
+    branch_id = request.GET.get('branch', '').strip()
+
+    today = timezone.now().date()
+    start_date = today
+    end_date = today
+    if from_date_str:
+        try:
+            start_date = datetime.datetime.strptime(from_date_str, "%Y-%m-%d").date()
+        except ValueError:
+            pass
+    if to_date_str:
+        try:
+            end_date = datetime.datetime.strptime(to_date_str, "%Y-%m-%d").date()
+        except ValueError:
+            pass
+
+    accessible_branches = request.user.get_accessible_branches().order_by(F('code').asc(nulls_last=True), 'id')
+    selected_branch = None
+    if branch_id:
+        try:
+            selected_branch = accessible_branches.get(id=int(branch_id))
+        except (ValueError, Branch.DoesNotExist):
+            pass
+
+    has_all = (request.user.is_superuser or request.user.has_all_branches) and not selected_branch
+    active_branches = [selected_branch] if selected_branch else list(accessible_branches)
+    branch_map = {b.id: b for b in active_branches}
+    branch_order = {b.id: idx for idx, b in enumerate(active_branches)}
+
+    # 1. Fetch registries with product metadata in a single fast query (no N+1, only registered pairs)
+    reg_qs = ProductRegistry.objects.select_related('product')
+    if not has_all:
+        reg_qs = reg_qs.filter(branch__in=active_branches)
+    if q:
+        reg_qs = reg_qs.filter(Q(product__barcode__icontains=q) | Q(product__name__icontains=q))
+    registries = list(reg_qs.values(
+        'product_id', 'branch_id', 'stock_quantity',
+        'product__name', 'product__barcode', 'product__price'
+    ))
+    stock_map = {(r['product_id'], r['branch_id']): r['stock_quantity'] for r in registries}
+    prod_meta = {
+        r['product_id']: (r['product__name'], r['product__barcode'], r['product__price'])
+        for r in registries
+    }
+
+    start_datetime = timezone.make_aware(datetime.datetime.combine(start_date, datetime.time.min))
+    end_datetime = timezone.make_aware(datetime.datetime.combine(end_date, datetime.time.max))
+
+    # 2. Single-pass conditional aggregation over StockTransaction (period + all-time + future in 1 SQL scan)
+    txn_qs = StockTransaction.objects.all() if has_all else StockTransaction.objects.filter(branch__in=active_branches)
+    if q:
+        txn_qs = txn_qs.filter(Q(product__barcode__icontains=q) | Q(product__name__icontains=q))
+    in_period = Q(created_at__range=(start_datetime, end_datetime))
+    agg_kwargs = dict(
+        p_in_std=Sum('quantity', filter=in_period & Q(transaction_type='IN') & ~Q(reference__startswith='Return #')),
+        p_ret_good=Sum('quantity', filter=in_period & Q(transaction_type='IN') & Q(reference__startswith='Return #')),
+        p_out_gross=Sum('quantity', filter=in_period & Q(transaction_type='OUT')),
+        p_dmg_std=Sum('quantity', filter=in_period & Q(transaction_type='DMG') & ~Q(reference__startswith='Return #')),
+        p_ret_dmg=Sum('quantity', filter=in_period & Q(transaction_type='DMG') & Q(reference__startswith='Return #')),
+        p_adj=Sum('quantity', filter=in_period & Q(transaction_type='ADJ')),
+        a_out_gross=Sum('quantity', filter=Q(transaction_type='OUT')),
+        a_ret_good=Sum('quantity', filter=Q(transaction_type='IN') & Q(reference__startswith='Return #')),
+        a_ret_dmg=Sum('quantity', filter=Q(transaction_type='DMG') & Q(reference__startswith='Return #')),
+        a_dmg_std=Sum('quantity', filter=Q(transaction_type='DMG') & ~Q(reference__startswith='Return #')),
+    )
+    if end_date < today:
+        after_end = Q(created_at__gt=end_datetime)
+        agg_kwargs.update(
+            f_in_std=Sum('quantity', filter=after_end & Q(transaction_type='IN') & ~Q(reference__startswith='Return #')),
+            f_ret_good=Sum('quantity', filter=after_end & Q(transaction_type='IN') & Q(reference__startswith='Return #')),
+            f_out_gross=Sum('quantity', filter=after_end & Q(transaction_type='OUT')),
+            f_dmg_std=Sum('quantity', filter=after_end & Q(transaction_type='DMG') & ~Q(reference__startswith='Return #')),
+            f_adj=Sum('quantity', filter=after_end & Q(transaction_type='ADJ')),
+        )
+    txn_map = {
+        (t['product_id'], t['branch_id']): t
+        for t in txn_qs.values('product_id', 'branch_id').annotate(**agg_kwargs)
+    }
+
+    # Include any (product_id, branch_id) pair present in registries or transactions
+    all_pairs = set(stock_map.keys()) | set(txn_map.keys())
+    missing_pids = {pid for pid, _ in all_pairs if pid not in prod_meta}
+    if missing_pids:
+        for pm in Product.objects.filter(id__in=missing_pids).values('id', 'name', 'barcode', 'price'):
+            prod_meta[pm['id']] = (pm['name'], pm['barcode'], pm['price'])
+
+    # Sort by branch order then product name
+    sorted_pairs = sorted(
+        (pair for pair in all_pairs if pair[1] in branch_map and pair[0] in prod_meta),
+        key=lambda pair: (branch_order.get(pair[1], 999999), (prod_meta[pair[0]][0] or '').lower())
+    )
+
+    if selected_branch:
+        safe_b_name = re.sub(r'[\s\W]+', '_', selected_branch.name).strip('_')
+        b_code_str = f"_{selected_branch.code}" if selected_branch.code else ''
+        filename = f"Stock_Ledger_{safe_b_name}{b_code_str}_{start_date}_to_{end_date}.csv"
+    else:
+        filename = f"Stock_Ledger_All_Branches_{start_date}_to_{end_date}.csv"
+
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    writer = csv.writer(response)
+    writer.writerow([
+        'Branch Code', 'Branch Name', 'Product Name', 'Barcode', 'Price',
+        'Opening Qty', 'In Qty', 'Return Qty', 'Out Qty',
+        '+ Adj Qty', '- Adj Qty', 'Damaged Qty', 'Ret Damaged Qty',
+        'Closing Qty', 'Total Received (All-Time)', 'Total Sold (All-Time)',
+        'Sold % (All-Time)', 'Total Damaged (All-Time)'
+    ])
+
+    for pid, bid in sorted_pairs:
+        b = branch_map[bid]
+        p_name, p_barcode, p_price = prod_meta[pid]
+        curr_stock = stock_map.get((pid, bid), 0)
+
+        tx = txn_map.get((pid, bid), {})
+        period_in_std = tx.get('p_in_std') or 0
+        period_ret = tx.get('p_ret_good') or 0
+        period_out_gross = tx.get('p_out_gross') or 0
+        period_dmg_std = tx.get('p_dmg_std') or 0
+        period_ret_dmg = tx.get('p_ret_dmg') or 0
+        period_adj = tx.get('p_adj') or 0
+        period_adj_plus = period_adj if period_adj > 0 else 0
+        period_adj_minus = abs(period_adj) if period_adj < 0 else 0
+
+        all_time_out_gross = tx.get('a_out_gross') or 0
+        all_time_ret = tx.get('a_ret_good') or 0
+        all_time_ret_dmg = tx.get('a_ret_dmg') or 0
+        all_time_dmg_std = tx.get('a_dmg_std') or 0
+
+        all_time_out_net = all_time_out_gross - all_time_ret - all_time_ret_dmg
+        total_rec = curr_stock + all_time_out_gross + all_time_dmg_std - all_time_ret
+        all_time_dmg_net = all_time_dmg_std + all_time_ret_dmg
+
+        if end_date < today:
+            closing_stock = (
+                curr_stock
+                - ((tx.get('f_in_std') or 0) + (tx.get('f_ret_good') or 0))
+                + (tx.get('f_out_gross') or 0)
+                + (tx.get('f_dmg_std') or 0)
+                - (tx.get('f_adj') or 0)
+            )
+        else:
+            closing_stock = curr_stock
+
+        opening_stock = closing_stock - (period_in_std + period_ret) + period_out_gross + period_dmg_std - period_adj
+        period_out_net = period_out_gross - period_ret - period_ret_dmg
+
+        sold_pct = round((all_time_out_net / total_rec) * 100, 1) if total_rec > 0 else 0
+        if sold_pct < 0:
+            sold_pct = 0
+
+        writer.writerow([
+            b.code or '',
+            b.name,
+            p_name,
+            p_barcode,
+            int(p_price) if p_price is not None else 0,
+            opening_stock,
+            period_in_std,
+            period_ret,
+            period_out_net,
+            period_adj_plus,
+            period_adj_minus,
+            period_dmg_std,
+            period_ret_dmg,
+            closing_stock,
+            total_rec,
+            all_time_out_net,
+            f"{sold_pct}%",
+            all_time_dmg_net,
+        ])
+
+    return response
+
+
+@login_required
+def export_stock_branch_summary_csv(request):
+    """Fast CSV export of Branch-wise Stock Summary (1 row per accessible branch)."""
+    if not (request.user.is_owner() or request.user.is_manager()):
+        return redirect('dashboard')
+
+    import csv
+    from django.db.models import Sum, Q, F, Count
+    from django.db.models.functions import Coalesce
+    from django.http import HttpResponse
+    from django.utils import timezone
+
+    today = timezone.now().date()
+    has_all = request.user.is_superuser or request.user.has_all_branches
+    branches_qs = request.user.get_accessible_branches().annotate(
+        product_count=Count('productregistry'),
+        total_stock=Coalesce(Sum('productregistry__stock_quantity'), 0),
+        total_damaged_stock=Coalesce(Sum('productregistry__damaged_qty'), 0),
+        in_stock_count=Count('productregistry', filter=Q(productregistry__stock_quantity__gt=0)),
+        out_of_stock_count=Count('productregistry', filter=Q(productregistry__stock_quantity=0)),
+        low_stock_count=Count(
+            'productregistry',
+            filter=Q(
+                productregistry__stock_quantity__gt=0,
+                productregistry__stock_quantity__lte=F('productregistry__low_stock_threshold')
+            )
+        ),
+    ).order_by(F('code').asc(nulls_last=True), 'id')
+    branches_list = list(branches_qs)
+
+    txn_qs = StockTransaction.objects.all() if has_all else StockTransaction.objects.filter(branch__in=branches_list)
+    branch_txn_map = {
+        row['branch_id']: row
+        for row in txn_qs.values('branch_id').annotate(
+            out_gross=Sum('quantity', filter=Q(transaction_type='OUT')),
+            ret_good=Sum('quantity', filter=Q(transaction_type='IN') & Q(reference__startswith='Return #')),
+            ret_dmg=Sum('quantity', filter=Q(transaction_type='DMG') & Q(reference__startswith='Return #')),
+            dmg_std=Sum('quantity', filter=Q(transaction_type='DMG') & ~Q(reference__startswith='Return #')),
+        )
+    }
+
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = f'attachment; filename="Stock_Branch_Summary_{today}.csv"'
+    writer = csv.writer(response)
+    writer.writerow([
+        'Branch Code', 'Branch Name', 'Location',
+        'Total Products', 'In Stock Products', 'Low Stock Products', 'Out of Stock Products',
+        'Current Sellable Stock Qty', 'Current Damaged Stock Qty',
+        'Total Received (All-Time)', 'Total Sold (All-Time)', 'Sold % (All-Time)', 'Total Damaged (All-Time)'
+    ])
+
+    for b in branches_list:
+        tx = branch_txn_map.get(b.id, {})
+        out_gross = tx.get('out_gross') or 0
+        ret_good = tx.get('ret_good') or 0
+        ret_dmg = tx.get('ret_dmg') or 0
+        dmg_std = tx.get('dmg_std') or 0
+
+        all_time_out_net = out_gross - ret_good - ret_dmg
+        total_rec = (b.total_stock or 0) + out_gross + dmg_std - ret_good
+        all_time_dmg_net = dmg_std + ret_dmg
+        sold_pct = round((all_time_out_net / total_rec) * 100, 1) if total_rec > 0 else 0
+        if sold_pct < 0:
+            sold_pct = 0
+
+        writer.writerow([
+            b.code or '',
+            b.name,
+            b.location or '',
+            b.product_count or 0,
+            b.in_stock_count or 0,
+            b.low_stock_count or 0,
+            b.out_of_stock_count or 0,
+            b.total_stock or 0,
+            b.total_damaged_stock or 0,
+            total_rec,
+            all_time_out_net,
+            f"{sold_pct}%",
+            all_time_dmg_net,
+        ])
+
     return response
 
 

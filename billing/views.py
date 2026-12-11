@@ -652,15 +652,20 @@ def owner_bill_list(request):
     if not (request.user.is_owner() or request.user.is_manager()):
         return HttpResponse("Unauthorized", status=403)
     
-    # Ensure active_branch is set for manager/owner
-    if not request.user.active_branch:
+    # Ensure active_branch is set only for branch-restricted managers (do not overwrite All Branches for owners/regional managers)
+    can_view_all_branches = request.user.is_owner() or request.user.has_all_branches
+    if not request.user.active_branch and not can_view_all_branches:
         accessible = request.user.get_accessible_branches()
         if accessible.exists():
             request.user.active_branch = accessible.first()
-            request.user.save()
-    # Restricted query for Managers
-    accessible_branches = request.user.get_accessible_branches()
-    bills = Bill.objects.filter(branch__in=accessible_branches).order_by('-created_at').select_related('branch', 'staff').prefetch_related('items__product', 'return_requests__product', 'return_requests__replacement_product')
+            request.user.save(update_fields=['active_branch'])
+    # Restricted query for Managers (avoid redundant IN subquery for all-branch roles)
+    if can_view_all_branches:
+        bills = Bill.objects.all()
+    else:
+        accessible_branches = request.user.get_accessible_branches()
+        bills = Bill.objects.filter(branch__in=accessible_branches)
+    bills = bills.order_by('-created_at').select_related('branch', 'staff').prefetch_related('items__product', 'return_requests__product', 'return_requests__replacement_product')
     
     # Filter by active branch if manager
     if request.user.role in ['manager', 'assistant_manager']:
@@ -688,16 +693,8 @@ def owner_bill_list(request):
         )
     
     # Handle branch restriction
-    if not request.user.is_owner():
-        branches = request.user.get_accessible_branches()
-        # Ensure they can only filter branches they manage
-        if branch_id and branch_id != 'None':
-            if not branches.filter(id=branch_id).exists():
-                branch_id = str(request.user.active_branch.id)
-        else:
-            branch_id = str(request.user.active_branch.id)
-    else:
-        # For Owners: show all branches by default unless a branch filter is explicitly selected in GET
+    if can_view_all_branches:
+        # Owners, Regional Managers, and all-branch roles: show All Branches unless a specific branch is explicitly chosen
         from core.models import Branch
         branches = Branch.objects.all()
         if branch_id and branch_id != 'None':
@@ -705,6 +702,18 @@ def owner_bill_list(request):
                 branch_id = None
         else:
             branch_id = None
+    else:
+        branches = request.user.get_accessible_branches()
+        # Ensure they can only filter branches they manage
+        if 'branch' in request.GET:
+            if branch_id and branch_id != 'None':
+                if not branches.filter(id=branch_id).exists():
+                    branch_id = str(request.user.active_branch.id) if request.user.active_branch else None
+            else:
+                # Explicitly selected "All Branches" (scoped to their accessible_branches)
+                branch_id = None
+        else:
+            branch_id = str(request.user.active_branch.id) if request.user.active_branch else None
 
     if branch_id and branch_id != 'None':
         bills = bills.filter(branch_id=branch_id)
@@ -751,16 +760,20 @@ def owner_bill_list(request):
     bill_online = bill_aggs['online'] or 0
     bill_count = bill_aggs['cnt'] or 0
 
-    # Include extra payments collected from return/exchange transactions
-    return_aggs = ReturnRequest.objects.filter(
-        invoice__in=bills,
-        status=ReturnRequest.Status.APPROVED
-    ).aggregate(
-        ret_cash=Sum('cash_amount'),
-        ret_online=Sum('online_amount')
-    )
-    total_exchange_cash = return_aggs['ret_cash'] or 0
-    total_exchange_online = return_aggs['ret_online'] or 0
+    # Include extra payments collected from return/exchange transactions (skip query if 0 bills)
+    if bill_count > 0:
+        return_aggs = ReturnRequest.objects.filter(
+            invoice__in=bills,
+            status=ReturnRequest.Status.APPROVED
+        ).aggregate(
+            ret_cash=Sum('cash_amount'),
+            ret_online=Sum('online_amount')
+        )
+        total_exchange_cash = return_aggs['ret_cash'] or 0
+        total_exchange_online = return_aggs['ret_online'] or 0
+    else:
+        total_exchange_cash = 0
+        total_exchange_online = 0
     total_exchange_collected = total_exchange_cash + total_exchange_online
 
     # Cash = bills cash + return exchange cash paid by customer
@@ -779,35 +792,33 @@ def owner_bill_list(request):
     from django.core.paginator import Paginator
     from decimal import Decimal
     paginator = Paginator(bills, 10)
+    # Reuse already-computed bill_count to avoid a duplicate SELECT COUNT(*) query
+    paginator.__dict__['count'] = bill_count
     page_number = request.GET.get('page')
     page_obj = paginator.get_page(page_number)
 
-    # Attach exchange extra collected & effective Net Paid for the 10 bills on this page (matches top Revenue KPI)
-    page_bills = list(page_obj.object_list)
-    page_bill_ids = [b.id for b in page_bills]
-    exch_map = {}
-    if page_bill_ids:
-        exch_rows = ReturnRequest.objects.filter(
-            invoice_id__in=page_bill_ids,
-            status=ReturnRequest.Status.APPROVED
-        ).values('invoice_id').annotate(
-            exch_cash=Sum('cash_amount'),
-            exch_online=Sum('online_amount'),
-        )
-        for r in exch_rows:
-            exch_map[r['invoice_id']] = (r['exch_cash'] or Decimal('0')) + (r['exch_online'] or Decimal('0'))
-
+    # Attach exchange extra collected & effective Net Paid from prefetched return_requests (0 extra SQL queries)
+    page_bills = list(page_obj.object_list) if bill_count > 0 else []
     for b in page_bills:
-        extra = exch_map.get(b.id, Decimal('0'))
+        extra = sum(
+            ((rr.cash_amount or Decimal('0')) + (rr.online_amount or Decimal('0'))
+             for rr in b.return_requests.all()
+             if rr.status == ReturnRequest.Status.APPROVED),
+            Decimal('0')
+        )
         b.exchange_extra = extra
         b.effective_net_paid = Decimal(str(b.total_amount)) + extra
     page_obj.object_list = page_bills
 
+    # Evaluate branches once and share with base.html header selector (eliminates duplicate core_branch query)
+    branches_list = list(branches)
+    request.user._accessible_branches_list_cache = branches_list
+
     context = {
         'page_obj': page_obj,
         'stats': stats,
-        'branches': branches,
-        'selected_branch': branch_id,
+        'branches': branches_list,
+        'selected_branch': branch_id or '',
         'start_date': start_date,
         'end_date': end_date,
         'selected_payment': payment_method,
@@ -822,12 +833,13 @@ def export_sales_csv(request):
         return HttpResponse("Unauthorized", status=403)
         
     accessible_branches = request.user.get_accessible_branches()
+    can_view_all_branches = request.user.is_owner() or request.user.has_all_branches
     branch_id = request.GET.get('branch', '')
     
     target_branch = None
     if branch_id and branch_id != 'None':
         target_branch = accessible_branches.filter(id=branch_id).first()
-    elif not request.user.is_owner() and request.user.active_branch:
+    elif not can_view_all_branches and 'branch' not in request.GET and request.user.active_branch:
         target_branch = request.user.active_branch
     elif accessible_branches.count() == 1:
         target_branch = accessible_branches.first()
@@ -870,13 +882,22 @@ def export_sales_csv(request):
             Q(customer_phone__icontains=q)
         )
         
-    if not request.user.is_owner():
-        branches = request.user.get_accessible_branches()
-        if branch_id and branch_id != 'None':
-            if not branches.filter(id=branch_id).exists():
-                branch_id = str(request.user.active_branch.id)
+    if not can_view_all_branches:
+        branches = accessible_branches
+        if 'branch' in request.GET:
+            if branch_id and branch_id != 'None':
+                if not branches.filter(id=branch_id).exists():
+                    branch_id = str(request.user.active_branch.id) if request.user.active_branch else None
+            else:
+                branch_id = None
         else:
-            branch_id = str(request.user.active_branch.id)
+            branch_id = str(request.user.active_branch.id) if request.user.active_branch else None
+    else:
+        if branch_id and branch_id != 'None':
+            if not accessible_branches.filter(id=branch_id).exists():
+                branch_id = None
+        else:
+            branch_id = None
             
     if branch_id and branch_id != 'None':
         bills = bills.filter(branch_id=branch_id)
@@ -995,12 +1016,13 @@ def export_gst_mis_csv(request):
         return HttpResponse("Unauthorized", status=403)
         
     accessible_branches = request.user.get_accessible_branches()
+    can_view_all_branches = request.user.is_owner() or request.user.has_all_branches
     branch_id = request.GET.get('branch', '')
     
     target_branch = None
     if branch_id and branch_id != 'None':
         target_branch = accessible_branches.filter(id=branch_id).first()
-    elif not request.user.is_owner() and request.user.active_branch:
+    elif not can_view_all_branches and 'branch' not in request.GET and request.user.active_branch:
         target_branch = request.user.active_branch
     elif accessible_branches.count() == 1:
         target_branch = accessible_branches.first()
@@ -1038,13 +1060,22 @@ def export_gst_mis_csv(request):
             Q(customer_phone__icontains=q)
         )
         
-    if not request.user.is_owner():
-        branches = request.user.get_accessible_branches()
-        if branch_id and branch_id != 'None':
-            if not branches.filter(id=branch_id).exists():
-                branch_id = str(request.user.active_branch.id)
+    if not can_view_all_branches:
+        branches = accessible_branches
+        if 'branch' in request.GET:
+            if branch_id and branch_id != 'None':
+                if not branches.filter(id=branch_id).exists():
+                    branch_id = str(request.user.active_branch.id) if request.user.active_branch else None
+            else:
+                branch_id = None
         else:
-            branch_id = str(request.user.active_branch.id)
+            branch_id = str(request.user.active_branch.id) if request.user.active_branch else None
+    else:
+        if branch_id and branch_id != 'None':
+            if not accessible_branches.filter(id=branch_id).exists():
+                branch_id = None
+        else:
+            branch_id = None
             
     if branch_id and branch_id != 'None':
         bills = bills.filter(branch_id=branch_id)

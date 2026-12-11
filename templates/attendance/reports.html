@@ -267,6 +267,15 @@
 
     .cursor-zoom { cursor: zoom-in; }
     .cursor-pointer { cursor: pointer; }
+    .ag-cell { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; font-size: 0.62rem; font-weight: 700; color: #fff; }
+    .ag-in { background: #0dcaf0; color: #0f172a; font-size: 0.58rem; }
+    .ag-p { background: #198754; }
+    .ag-l { background: #ffc107; color: #0f172a; }
+    .ag-h { background: #6c757d; }
+    .ag-wo { background: #0284c7; }
+    .ag-v { background: #7c3aed; }
+    .ag-a { background: #dc3545; }
+    .ag-nj { background: #f8f9fa; color: #6c757d; border: 1px solid #dee2e6; font-size: 0.55rem; }
 
     /* Mobile Responsive Optimizations (< 768px) */
     @media (max-width: 768px) {
@@ -344,28 +353,29 @@
     </div>
     {% endif %}
 
-    <!-- Main Navigation Tabs -->
+    <!-- Main Navigation Tabs (Server-Side Lazy Tabs: only loads active tab data) -->
     <ul class="nav ar-nav-pills mb-4" id="reportsTab" role="tablist">
         <li class="nav-item" role="presentation">
-            <button class="btn ar-nav-btn {% if active_tab == 'grid' or not active_tab or active_tab != 'logs' and active_tab != 'audit' %}active{% endif %}" id="grid-tab" data-bs-toggle="pill" data-bs-target="#gridSection" type="button" role="tab">
+            <a class="btn ar-nav-btn text-decoration-none {% if active_tab == 'grid' %}active{% endif %}" id="grid-tab" href="?tab=grid&branch={{ selected_branch }}&status_filter={{ status_filter|urlencode }}">
                 <i class="bi bi-grid-3x3-gap-fill me-1"></i> Monthly Visual Grid
-            </button>
+            </a>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="btn ar-nav-btn {% if active_tab == 'logs' %}active{% endif %}" id="logs-tab" data-bs-toggle="pill" data-bs-target="#logsSection" type="button" role="tab">
+            <a class="btn ar-nav-btn text-decoration-none {% if active_tab == 'logs' %}active{% endif %}" id="logs-tab" href="?tab=logs&branch={{ selected_branch }}&status_filter={{ status_filter|urlencode }}">
                 <i class="bi bi-list-task me-1"></i> Detailed Daily Logs
-            </button>
+            </a>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="btn ar-nav-btn {% if active_tab == 'audit' %}active{% endif %}" id="audit-tab" data-bs-toggle="pill" data-bs-target="#auditSection" type="button" role="tab">
+            <a class="btn ar-nav-btn text-decoration-none {% if active_tab == 'audit' %}active{% endif %}" id="audit-tab" href="?tab=audit&branch={{ selected_branch }}&status_filter={{ status_filter|urlencode }}">
                 <i class="bi bi-shield-check me-1"></i> Edit Audit History Log
-            </button>
+            </a>
         </li>
     </ul>
 
     <div class="tab-content" id="reportsTabContent">
+        {% if active_tab == 'grid' %}
         <!-- TAB 1: Visual Monthly Grid -->
-        <div class="tab-pane fade {% if active_tab != 'logs' and active_tab != 'audit' %}show active{% endif %}" id="gridSection" role="tabpanel">
+        <div class="tab-pane fade show active" id="gridSection" role="tabpanel">
             <!-- Grid Filter Form -->
             <div class="ar-filter-card">
                 <form method="get" class="row g-3 align-items-end">
@@ -450,9 +460,9 @@
                                     <th class="bg-light" style="min-width: 120px;">Summary (P/L/H/WO/A)</th>
                                 </tr>
                             </thead>
-                            <tbody>
+                            <tbody id="gridTableBody" data-gm="{{ grid_month }}" data-gy="{{ grid_year }}">
                                 {% for item in grid_data %}
-                                <tr>
+                                <tr data-u="{{ item.user.username }}" data-uid="{{ item.user.id }}" data-ss="{{ item.shift_start_str }}" data-se="{{ item.shift_end_str }}" data-doj="{{ item.doj_iso }}">
                                     <!-- Employee Info -->
                                     <td class="text-start ps-3.5 py-2 fw-bold text-dark" style="position: sticky; left: 0; background: #ffffff; z-index: 2; border-right: 2px solid #e2e8f0;">
                                         <div style="font-size: 0.82rem;">
@@ -462,38 +472,8 @@
                                         <div class="text-muted" style="font-weight: normal; font-size: 0.68rem;">@{{ item.user.username }} &middot; ID: {{ item.user.employee_id|default:"-" }}</div>
                                     </td>
                                     
-                                    <!-- Days Status Badges -->
-                                    {% for day in item.days %}
-                                        <td class="p-1">
-                                            {% if day.status == 'checked_in' %}
-                                                <span class="badge rounded-circle bg-info text-dark d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.58rem; font-weight: bold;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}Checked In (Active Shift){% endif %}" 
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'checked_in', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>IN</span>
-                                            {% elif day.status == 'present' %}
-                                                <span class="badge rounded-circle bg-success d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.62rem;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}Present{% endif %}" 
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'present', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>P</span>
-                                            {% elif day.status == 'late' %}
-                                                <span class="badge rounded-circle bg-warning d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %} text-dark" style="width: 22px; height: 22px; font-size: 0.62rem;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}Late Check-in{% endif %}"
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'late', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>L</span>
-                                            {% elif day.status == 'half_day' %}
-                                                <span class="badge rounded-circle bg-secondary d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.62rem;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}Half Day{% endif %}"
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'half_day', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>H</span>
-                                            {% elif day.status == 'week_off' %}
-                                                <span class="badge rounded-circle d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.62rem; background-color: #0284c7; color: #ffffff;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}Week Off (Role Monthly Allowance){% endif %}"
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'week_off', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>WO</span>
-                                            {% elif day.status == 'on_leave' %}
-                                                <span class="badge rounded-circle d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.62rem; background-color: #7c3aed; color: #ffffff;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}On Leave{% endif %}"
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'on_leave', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>V</span>
-                                            {% elif day.status == 'absent' %}
-                                                <span class="badge rounded-circle bg-danger d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.62rem;" title="{% if day.notes %}Note: {{ day.notes }}{% else %}Absent / Unrecorded{% endif %}"
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('{{ day.record_id|default:0 }}', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'absent', '{{ day.notes|escapejs }}', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '{{ day.check_in_time }}', '{{ day.check_out_time }}', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>A</span>
-                                            {% elif day.status == 'not_joined' %}
-                                                <span class="badge rounded-circle bg-light text-muted border d-inline-flex align-items-center justify-content-center {% if is_owner %}cursor-pointer{% endif %}" style="width: 22px; height: 22px; font-size: 0.55rem;" title="Not Joined Yet (Joining Date: {{ item.user.date_of_joining|date:'d M Y' }})"
-                                                      {% if is_owner %}data-bs-toggle="modal" data-bs-target="#editAttendanceModal" onclick="initEditModal('0', '{{ item.user.username|escapejs }}', '{{ day.day }}/{{ grid_month }}/{{ grid_year }}', 'absent', '', '{{ item.user.id }}', '{{ grid_year }}-{% if grid_month < 10 %}0{% endif %}{{ grid_month }}-{% if day.day < 10 %}0{% endif %}{{ day.day }}', '', '', '{{ item.user.shift_start_time|time:"H:i" }}', '{{ item.user.shift_end_time|time:"H:i" }}', '{{ item.user.date_of_joining|date:"Y-m-d"|default:"" }}')"{% endif %}>-</span>
-                                            {% else %}
-                                                <span class="text-muted opacity-30" style="font-size: 0.7rem;">-</span>
-                                            {% endif %}
-                                        </td>
-                                    {% endfor %}
+                                    <!-- Days Status Badges (compact CSS classes + single delegated click handler) -->
+                                    {% for day in item.days %}<td class="p-1">{% if day.badge_label %}<span class="ag-cell {{ day.badge_cls }}{% if is_owner %} cursor-pointer js-grid-cell{% endif %}" title="{{ day.cell_title }}"{% if is_owner %} data-r="{{ day.record_id }}" data-d="{{ day.day }}" data-iso="{{ day.iso_date }}" data-st="{{ day.modal_status }}"{% if day.notes %} data-n="{{ day.notes }}"{% endif %}{% if day.check_in_time %} data-ci="{{ day.check_in_time }}"{% endif %}{% if day.check_out_time %} data-co="{{ day.check_out_time }}"{% endif %}{% endif %}>{{ day.badge_label }}</span>{% else %}<span class="text-muted opacity-30" style="font-size:0.7rem;">-</span>{% endif %}</td>{% endfor %}
                                     
                                     <!-- Summary Counts -->
                                     <td class="bg-light fw-bold text-dark py-2" style="font-size: 0.72rem;">
@@ -550,8 +530,9 @@
             </div>
         </div>
 
+        {% elif active_tab == 'logs' %}
         <!-- TAB 2: Detailed Logs List -->
-        <div class="tab-pane fade {% if active_tab == 'logs' %}show active{% endif %}" id="logsSection" role="tabpanel">
+        <div class="tab-pane fade show active" id="logsSection" role="tabpanel">
             <!-- Detailed Filters Card -->
             <div class="ar-filter-card">
                 <form method="get" class="row g-3 align-items-end">
@@ -573,14 +554,16 @@
                             <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All Staff</option>
                         </select>
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-3 position-relative" id="reportEmpPickerRoot">
                         <label class="ar-field-label"><i class="bi bi-person me-1 text-primary"></i> Employee</label>
-                        <select name="user" class="form-select ar-select">
-                            <option value="">All Employees</option>
-                            {% for u in users %}
-                                <option value="{{ u.id }}" {% if selected_user == u.id|stringformat:"i" %}selected{% endif %}>{{ u.username }}{% if not u.is_active %} (Inactive){% endif %}</option>
-                            {% endfor %}
-                        </select>
+                        <input type="hidden" name="user" id="reportUserIdInput" value="{{ selected_user }}">
+                        <div class="input-group input-group-sm">
+                            <input type="text" id="reportEmpSearchInput" value="{{ selected_user_label }}" class="form-control ar-input" placeholder="All Employees (search name / ID)..." autocomplete="off">
+                            <button type="button" id="reportEmpClearBtn" class="btn btn-outline-secondary {% if not selected_user %}d-none{% endif %}" title="Clear employee" style="border-color: #e2e8f0; border-radius: 0 10px 10px 0;">
+                                <i class="bi bi-x-lg"></i>
+                            </button>
+                        </div>
+                        <div id="reportEmpDropdown" class="bg-white border shadow-sm rounded-3 position-absolute start-0 end-0 mt-1 d-none" style="z-index: 1050; max-height: 240px; overflow-y: auto; left: 0.75rem !important; right: 0.75rem !important;"></div>
                     </div>
                     <div class="col-md-2">
                         <label class="ar-field-label"><i class="bi bi-calendar-event me-1 text-primary"></i> Start Date</label>
@@ -777,8 +760,9 @@
             </div>
         </div>
 
+        {% elif active_tab == 'audit' %}
         <!-- TAB 3: Edit Audit History Log -->
-        <div class="tab-pane fade {% if active_tab == 'audit' %}show active{% endif %}" id="auditSection" role="tabpanel">
+        <div class="tab-pane fade show active" id="auditSection" role="tabpanel">
             <!-- Audit Filters Card -->
             <div class="ar-filter-card">
                 <form method="get" class="row g-3 align-items-end">
@@ -935,6 +919,7 @@
                 </div>
             </div>
         </div>
+        {% endif %}
     </div>
 </div>
 
@@ -1313,6 +1298,36 @@
     });
 
     document.addEventListener("DOMContentLoaded", function() {
+        const gridBody = document.getElementById('gridTableBody');
+        if (gridBody) {
+            const gm = gridBody.dataset.gm || '';
+            const gy = gridBody.dataset.gy || '';
+            gridBody.addEventListener('click', function(e) {
+                const cell = e.target.closest('.js-grid-cell');
+                if (!cell) return;
+                const tr = cell.closest('tr');
+                if (!tr) return;
+                initEditModal(
+                    cell.dataset.r || '0',
+                    tr.dataset.u || '',
+                    `${cell.dataset.d || ''}/${gm}/${gy}`,
+                    cell.dataset.st || 'absent',
+                    cell.dataset.n || '',
+                    tr.dataset.uid || '',
+                    cell.dataset.iso || '',
+                    cell.dataset.ci || '',
+                    cell.dataset.co || '',
+                    tr.dataset.ss || '09:00',
+                    tr.dataset.se || '17:00',
+                    tr.dataset.doj || ''
+                );
+                const modalEl = document.getElementById('editAttendanceModal');
+                if (modalEl && window.bootstrap) {
+                    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                }
+            });
+        }
+
         let gpsGeocoded = false;
 
         function geocodeVisibleCoords() {
@@ -1363,11 +1378,94 @@
         const logsSection = document.getElementById('logsSection');
         if (logsSection && logsSection.classList.contains('active')) {
             geocodeVisibleCoords();
-        } else {
-            const logsTabBtn = document.getElementById('logs-tab');
-            if (logsTabBtn) {
-                logsTabBtn.addEventListener('shown.bs.tab', geocodeVisibleCoords, { once: true });
+        }
+
+        // Fast AJAX Searchable Employee Picker on Logs tab
+        const empPickerRoot = document.getElementById('reportEmpPickerRoot');
+        const empSearchInput = document.getElementById('reportEmpSearchInput');
+        const empIdInput = document.getElementById('reportUserIdInput');
+        const empClearBtn = document.getElementById('reportEmpClearBtn');
+        const empDropdown = document.getElementById('reportEmpDropdown');
+        if (empPickerRoot && empSearchInput && empIdInput && empDropdown) {
+            const preloadStaff = {{ users_preload_json|safe }};
+            const staffSearchEndpoint = "{% url 'attendance:staff_search' %}";
+            const statusFilterVal = "{{ status_filter|escapejs }}";
+            const branchVal = "{{ selected_branch|escapejs }}";
+            let empTimer = null;
+            let empSeq = 0;
+
+            function esc(str) {
+                return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
             }
+
+            function renderEmpOptions(list) {
+                let html = `<div class="px-3 py-2 border-bottom small fw-bold text-primary cursor-pointer rep-emp-opt" data-id="" data-label="">All Employees</div>`;
+                if (!list || list.length === 0) {
+                    html += `<div class="px-3 py-2 small text-muted text-center">No matching employees</div>`;
+                } else {
+                    html += list.map(u => {
+                        const inactiveTag = u.is_active ? '' : ' <span class="text-danger">(Inactive)</span>';
+                        const empIdTag = u.emp_id ? ` &middot; ${esc(u.emp_id)}` : '';
+                        const label = `${u.name} (@${u.username})`;
+                        return `<div class="px-3 py-1.5 border-bottom small cursor-pointer rep-emp-opt" data-id="${u.id}" data-label="${esc(label)}">
+                            <div class="fw-bold text-dark lh-sm">${esc(u.name)}${inactiveTag}</div>
+                            <div class="text-muted" style="font-size:0.7rem;">@${esc(u.username)}${empIdTag}</div>
+                        </div>`;
+                    }).join('');
+                }
+                empDropdown.innerHTML = html;
+                empDropdown.classList.remove('d-none');
+            }
+
+            function fetchEmpOptions(q) {
+                const trimmed = (q || '').trim();
+                if (!trimmed) {
+                    clearTimeout(empTimer);
+                    renderEmpOptions(preloadStaff);
+                    return;
+                }
+                clearTimeout(empTimer);
+                const seq = ++empSeq;
+                empTimer = setTimeout(() => {
+                    const url = `${staffSearchEndpoint}?q=${encodeURIComponent(trimmed)}&status_filter=${encodeURIComponent(statusFilterVal)}&branch=${encodeURIComponent(branchVal)}`;
+                    fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                        .then(r => r.json())
+                        .then(data => {
+                            if (seq !== empSeq) return;
+                            renderEmpOptions(data.results || []);
+                        })
+                        .catch(() => {});
+                }, 120);
+            }
+
+            empSearchInput.addEventListener('focus', () => fetchEmpOptions(empSearchInput.value));
+            empSearchInput.addEventListener('input', () => {
+                empIdInput.value = '';
+                if (empClearBtn) empClearBtn.classList.toggle('d-none', !empSearchInput.value.trim());
+                fetchEmpOptions(empSearchInput.value);
+            });
+            empDropdown.addEventListener('mousedown', (e) => {
+                const opt = e.target.closest('.rep-emp-opt');
+                if (!opt) return;
+                e.preventDefault();
+                empIdInput.value = opt.dataset.id || '';
+                empSearchInput.value = opt.dataset.label || '';
+                if (empClearBtn) empClearBtn.classList.toggle('d-none', !empIdInput.value);
+                empDropdown.classList.add('d-none');
+            });
+            if (empClearBtn) {
+                empClearBtn.addEventListener('click', () => {
+                    empIdInput.value = '';
+                    empSearchInput.value = '';
+                    empClearBtn.classList.add('d-none');
+                    empDropdown.classList.add('d-none');
+                });
+            }
+            document.addEventListener('click', (e) => {
+                if (!empPickerRoot.contains(e.target)) {
+                    empDropdown.classList.add('d-none');
+                }
+            });
         }
     });
 </script>

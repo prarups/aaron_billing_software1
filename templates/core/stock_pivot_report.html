@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load l10n %}
 
 {% block title %}Stock Report - Aaron Billing{% endblock %}
 
@@ -100,16 +101,17 @@
 {% endblock %}
 
 {% block content %}
+{% localize off %}
 <div class="stock-dashboard-panel animate-fade-in p-3">
     <!-- Top Centered Header Title -->
     <div class="text-center mb-2">
         <h5 class="fw-bold m-0 text-dark" style="letter-spacing: -0.01em;">Stock Report</h5>
     </div>
 
-    <!-- Second Line: Back Button (Left), Branch Name & Code (Middle), Action Buttons (Right) -->
-    <div class="d-flex flex-column flex-md-row align-items-center justify-content-between gap-2 mb-3 pb-2.5" style="border-bottom: 1px solid #e2e8f0;">
-        <!-- Left: Back Button & Branch Info -->
-        <div class="d-flex align-items-center justify-content-start flex-wrap gap-2 w-100 w-md-auto">
+    <!-- Second Line: Left & Right Balanced Action Bar -->
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-2.5" style="border-bottom: 1px solid #e2e8f0;">
+        <!-- Left Side -->
+        <div class="d-flex align-items-center flex-wrap gap-2">
             {% if selected_branch %}
             <a href="?branch=" class="btn light-badge btn-sm rounded-pill px-2.5 py-1 text-xxs fw-semibold shadow-sm d-inline-flex align-items-center gap-1 hover-card">
                 <i class="bi bi-arrow-left text-primary"></i> Back to all branches
@@ -119,18 +121,33 @@
                 <span class="fw-bold text-dark text-xs">{{ selected_branch.name }}</span>
                 {% if selected_branch.code %}<span class="badge bg-secondary-subtle text-secondary rounded-pill px-1.5 py-0.5 text-xxs fw-bold font-monospace" style="font-size: 0.6rem;">CODE: {{ selected_branch.code }}</span>{% endif %}
             </div>
+            {% else %}
+            <a href="{% url 'export_stock_ledger_csv' %}?from_date={{ start_date }}&to_date={{ end_date }}"
+               class="btn btn-sm rounded-pill px-3 py-1.5 text-xs fw-semibold shadow-sm d-inline-flex align-items-center gap-1.5 hover-card"
+               style="background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%); color: #065f46; border: 1px solid #a7f3d0;">
+                <i class="bi bi-file-earmark-spreadsheet-fill text-success"></i>
+                <span>Export All Branches CSV</span>
+            </a>
             {% endif %}
         </div>
 
-        <!-- Right: Action Buttons -->
-        <div class="d-flex gap-1.5 align-items-center justify-content-end w-100 w-md-auto ms-auto">
+        <!-- Right Side -->
+        <div class="d-flex align-items-center flex-wrap gap-2 ms-auto">
             {% if selected_branch %}
             <a href="{% url 'export_stock_pivot_excel' %}?q={{ request.GET.q|default:'' }}&branch={{ request.GET.branch|default:'' }}&from_date={{ start_date }}&to_date={{ end_date }}" class="btn light-badge rounded-pill px-2.5 py-1 shadow-sm btn-sm text-xxs fw-semibold d-inline-flex align-items-center gap-1 hover-card">
                 <i class="bi bi-file-earmark-spreadsheet text-success"></i> Export Excel
             </a>
+            {% else %}
+            <a href="{% url 'export_stock_branch_summary_csv' %}"
+               class="btn btn-sm rounded-pill px-3 py-1.5 text-xs fw-semibold shadow-sm d-inline-flex align-items-center gap-1.5 hover-card"
+               style="background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%); color: #3730a3; border: 1px solid #c7d2fe;">
+                <i class="bi bi-building-check text-primary"></i>
+                <span>Branch Summary CSV</span>
+            </a>
             {% endif %}
-            <a href="{% url 'product_list' %}" class="btn btn-primary rounded-pill px-3 py-1 shadow-sm btn-sm text-xxs fw-semibold text-white d-inline-flex align-items-center gap-1" style="background: linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%); border: none;">
-                <i class="bi bi-box-seam"></i> Products List
+            <a href="{% url 'product_list' %}" class="btn btn-primary rounded-pill px-3 py-1.5 shadow-sm btn-sm text-xs fw-semibold text-white d-inline-flex align-items-center gap-1.5" style="background: linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%); border: none;">
+                <i class="bi bi-box-seam"></i>
+                <span>Products List</span>
             </a>
         </div>
     </div>
@@ -626,4 +643,5 @@ document.addEventListener("DOMContentLoaded", function() {
 });
 </script>
 {% endif %}
+{% endlocalize %}
 {% endblock %}

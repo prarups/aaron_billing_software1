@@ -114,7 +114,16 @@ def switch_branch(request):
                 request.user.active_branch = branch
                 request.user.save(update_fields=['active_branch'])
     
-    return redirect(request.META.get('HTTP_REFERER', 'dashboard'))
+    referer = request.META.get('HTTP_REFERER')
+    if referer and request.method == 'POST':
+        from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+        parts = urlsplit(referer)
+        qs_params = parse_qsl(parts.query, keep_blank_values=True)
+        if any(k == 'branch' for k, _ in qs_params):
+            new_val = '' if branch_id == 'all' else (branch_id or '')
+            qs_params = [(k, new_val if k == 'branch' else v) for k, v in qs_params]
+            referer = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(qs_params), parts.fragment))
+    return redirect(referer or 'dashboard')
 
 @login_required
 def role_create(request):
@@ -176,9 +185,11 @@ class OwnerDashboardView(TemplateView):
         context['is_filtered'] = is_filtered
 
         accessible_branches = list(self.request.user.get_accessible_branches())
+        self.request.user._accessible_branches_list_cache = accessible_branches
+        has_all_branches = self.request.user.is_superuser or self.request.user.has_all_branches
         context['branch_count'] = len(accessible_branches)
         
-        # Overall Stats (optimized to fetch all sums in a single query)
+        # Overall Stats (combined with branch-wise aggregates to eliminate duplicate table scans)
         import datetime
         from billing.return_models import ReturnRequest
         if is_filtered:
@@ -194,60 +205,71 @@ class OwnerDashboardView(TemplateView):
             context['stats_label'] = "Total Sales (Today)"
             context['trans_label'] = "Transactions"
 
-        range_bills = Bill.objects.filter(branch__in=accessible_branches, created_at__range=sold_time_range)
-        aggs = range_bills.aggregate(
-            sales=Sum('total_amount'),
-            cash=Sum('cash_amount'),
-            online=Sum('online_amount'),
-            count=Count('id')
-        )
-        # Add return exchange payments collected in same period
-        ret_aggs = ReturnRequest.objects.filter(
-            invoice__in=range_bills,
-            status=ReturnRequest.Status.APPROVED
-        ).aggregate(ret_cash=Sum('cash_amount'), ret_online=Sum('online_amount'))
-        context['total_sales_today'] = (aggs['sales'] or 0) + (ret_aggs['ret_cash'] or 0) + (ret_aggs['ret_online'] or 0)
-        context['total_cash_today'] = (aggs['cash'] or 0) + (ret_aggs['ret_cash'] or 0)
-        context['total_online_today'] = (aggs['online'] or 0) + (ret_aggs['ret_online'] or 0)
-        context['transaction_count_today'] = aggs['count'] or 0
-        context['total_product_count'] = Product.objects.count()
-        
-        # Low Stock Alerts
-        context['low_stock_count'] = ProductRegistry.objects.filter(branch__in=accessible_branches, stock_quantity__lte=F('low_stock_threshold')).count()
-        
-        # Stock Summary stats & branch-wise pre-aggregation
-        stock_by_branch_data = list(ProductRegistry.objects.filter(
-            branch__in=accessible_branches
-        ).values('branch_id').annotate(
-            total_stock=Sum('stock_quantity'),
-            product_count=Count('product_id', distinct=True)
-        ))
-        stock_by_branch = {item['branch_id']: item for item in stock_by_branch_data}
+        range_bills = Bill.objects.filter(created_at__range=sold_time_range)
+        if not has_all_branches:
+            range_bills = range_bills.filter(branch__in=accessible_branches)
 
-        sold_by_branch_data = list(BillItem.objects.filter(
-            bill__branch__in=accessible_branches,
-            bill__created_at__range=sold_time_range
-        ).values('bill__branch_id').annotate(
-            total_sold=Sum('quantity')
-        ))
-        sold_by_branch = {item['bill__branch_id']: item['total_sold'] or 0 for item in sold_by_branch_data}
-
-        context['total_current_stock'] = sum((item['total_stock'] or 0) for item in stock_by_branch_data)
-        context['total_items_sold'] = sum(sold_by_branch.values())
-        
-        # Branch performance - aggregated in batch (avoids correlated subqueries per branch)
+        # Single grouped scan of range_bills provides BOTH overall totals AND per-branch breakdown
         branch_sales_data = list(range_bills.values('branch_id').annotate(
             total_sales=Sum('total_amount'),
             total_cash=Sum('cash_amount'),
-            total_online=Sum('online_amount')
+            total_online=Sum('online_amount'),
+            tx_count=Count('id'),
         ))
         branch_sales_map = {item['branch_id']: item for item in branch_sales_data}
 
-        branch_staff_data = list(User.objects.filter(
-            branches__in=accessible_branches,
-            is_active=True
-        ).values('branches').annotate(cnt=Count('id')))
-        branch_staff_map = {item['branches']: item['cnt'] for item in branch_staff_data}
+        total_bill_sales = sum((item['total_sales'] or 0) for item in branch_sales_data)
+        total_bill_cash = sum((item['total_cash'] or 0) for item in branch_sales_data)
+        total_bill_online = sum((item['total_online'] or 0) for item in branch_sales_data)
+        total_tx_count = sum((item['tx_count'] or 0) for item in branch_sales_data)
+
+        # Add return exchange payments collected in same period (skip query if no bills in range)
+        if total_tx_count > 0:
+            ret_aggs = ReturnRequest.objects.filter(
+                invoice__in=range_bills,
+                status=ReturnRequest.Status.APPROVED
+            ).aggregate(ret_cash=Sum('cash_amount'), ret_online=Sum('online_amount'))
+            ret_cash = ret_aggs['ret_cash'] or 0
+            ret_online = ret_aggs['ret_online'] or 0
+        else:
+            ret_cash = 0
+            ret_online = 0
+
+        context['total_sales_today'] = total_bill_sales + ret_cash + ret_online
+        context['total_cash_today'] = total_bill_cash + ret_cash
+        context['total_online_today'] = total_bill_online + ret_online
+        context['transaction_count_today'] = total_tx_count
+        context['total_product_count'] = Product.objects.count()
+        
+        # Single grouped scan of ProductRegistry provides low_stock_count + per-branch stock & product counts
+        reg_qs = ProductRegistry.objects.all() if has_all_branches else ProductRegistry.objects.filter(branch__in=accessible_branches)
+        stock_by_branch_data = list(reg_qs.values('branch_id').annotate(
+            total_stock=Sum('stock_quantity'),
+            product_count=Count('product_id', distinct=True),
+            low_stock_cnt=Count('id', filter=Q(stock_quantity__lte=F('low_stock_threshold'))),
+        ))
+        stock_by_branch = {item['branch_id']: item for item in stock_by_branch_data}
+        context['low_stock_count'] = sum((item['low_stock_cnt'] or 0) for item in stock_by_branch_data)
+
+        if total_tx_count > 0:
+            sold_qs = BillItem.objects.filter(bill__created_at__range=sold_time_range)
+            if not has_all_branches:
+                sold_qs = sold_qs.filter(bill__branch__in=accessible_branches)
+            sold_by_branch_data = list(sold_qs.values('bill__branch_id').annotate(
+                total_sold=Sum('quantity')
+            ))
+            sold_by_branch = {item['bill__branch_id']: item['total_sold'] or 0 for item in sold_by_branch_data}
+        else:
+            sold_by_branch = {}
+
+        context['total_current_stock'] = sum((item['total_stock'] or 0) for item in stock_by_branch_data)
+        context['total_items_sold'] = sum(sold_by_branch.values())
+
+        staff_qs_count = User.objects.filter(is_active=True)
+        if not has_all_branches:
+            staff_qs_count = staff_qs_count.filter(branches__in=accessible_branches)
+        branch_staff_data = list(staff_qs_count.values('branches').annotate(cnt=Count('id')))
+        branch_staff_map = {item['branches']: item['cnt'] for item in branch_staff_data if item['branches'] is not None}
 
         # Attach current month goal and actual monthly sales
         today = timezone.now().date()
@@ -257,20 +279,24 @@ class OwnerDashboardView(TemplateView):
         _, last_day = calendar.monthrange(today.year, today.month)
         current_month_end_dt = timezone.make_aware(datetime.datetime(today.year, today.month, last_day, 23, 59, 59))
 
-        goals_dict = {g.branch_id: g.target_sales for g in BranchGoal.objects.filter(branch__in=accessible_branches, month=current_month_start)}
+        goals_qs = BranchGoal.objects.filter(month=current_month_start)
+        monthly_bills_qs = Bill.objects.filter(created_at__range=(current_month_start_dt, current_month_end_dt))
+        if not has_all_branches:
+            goals_qs = goals_qs.filter(branch__in=accessible_branches)
+            monthly_bills_qs = monthly_bills_qs.filter(branch__in=accessible_branches)
+
+        goals_dict = dict(goals_qs.values_list('branch_id', 'target_sales'))
         monthly_sales_dict = {
             row['branch']: row['total']
-            for row in Bill.objects.filter(branch__in=accessible_branches, created_at__range=(current_month_start_dt, current_month_end_dt))
-            .values('branch')
-            .annotate(total=Sum('total_amount'))
+            for row in monthly_bills_qs.values('branch').annotate(total=Sum('total_amount'))
         }
 
         branches_list = list(accessible_branches)
         for b in branches_list:
             bs = branch_sales_map.get(b.id, {})
             b.today_sales = bs.get('total_sales') or 0
-            b.today_cash = bs.get('total_cash') or 0
-            b.today_online = bs.get('total_online') or 0
+            b.today_cash = int(round(bs.get('total_cash') or 0))
+            b.today_online = int(round(bs.get('total_online') or 0))
             b.active_staff_count = branch_staff_map.get(b.id, 0)
 
             stock_info = stock_by_branch.get(b.id, {})
@@ -308,9 +334,10 @@ class OwnerDashboardView(TemplateView):
         context['branches_by_code'] = branches_by_code_list
         context['branch_search'] = branch_search
         
-        # Recent bills: prefetch items and products to eliminate 56 N+1 queries in template render
+        # Recent bills: prefetch items and products to eliminate N+1 queries in template render
+        recent_bills_qs = Bill.objects.all() if has_all_branches else Bill.objects.filter(branch__in=accessible_branches)
         context['recent_bills'] = list(
-            Bill.objects.filter(branch__in=accessible_branches)
+            recent_bills_qs
             .select_related('branch', 'staff')
             .prefetch_related('items__product')
             .order_by('-created_at')[:5]
@@ -1270,13 +1297,15 @@ def branch_staff_management(request):
     today = timezone.now().date()
     
     if active_tab == 'branches':
-        staff_subquery = User.objects.filter(
-            branches=OuterRef('pk')
-        ).order_by().values('branches').annotate(cnt=Count('id')).values('cnt')
-        
-        branches = Branch.objects.annotate(
-            active_staff_count=Coalesce(Subquery(staff_subquery), 0, output_field=models.IntegerField())
-        ).order_by('code', 'id')
+        # Single fast GROUP BY instead of 55x correlated subquery
+        branch_staff_counts = {
+            row['branches']: row['cnt']
+            for row in User.objects.values('branches').annotate(cnt=Count('id'))
+            if row['branches'] is not None
+        }
+        branches_list = list(Branch.objects.all().order_by('code', 'id'))
+        if request.user.is_superuser or request.user.has_all_branches or request.user.is_owner():
+            request.user._accessible_branches_list_cache = branches_list
         
         current_month_start = today.replace(day=1)
         import calendar
@@ -1285,7 +1314,7 @@ def branch_staff_management(request):
         current_month_end_dt = timezone.make_aware(datetime.datetime(today.year, today.month, last_day, 23, 59, 59))
         
         from billing.models import BranchGoal
-        goals_dict = {g.branch_id: g.target_sales for g in BranchGoal.objects.filter(month=current_month_start)}
+        goals_dict = dict(BranchGoal.objects.filter(month=current_month_start).values_list('branch_id', 'target_sales'))
         monthly_sales_dict = {
             row['branch']: row['total']
             for row in Bill.objects.filter(created_at__range=(current_month_start_dt, current_month_end_dt))
@@ -1293,8 +1322,8 @@ def branch_staff_management(request):
             .annotate(total=Sum('total_amount'))
         }
         
-        branches_list = list(branches)
         for b in branches_list:
+            b.active_staff_count = branch_staff_counts.get(b.id, 0)
             b.current_goal = int(goals_dict.get(b.id, 0))
             b.current_month_sales = int(monthly_sales_dict.get(b.id, 0))
             if b.current_goal > 0:
@@ -1326,6 +1355,8 @@ def branch_staff_management(request):
         status_filter = 'active'
     else:
         branches_list = list(Branch.objects.all().order_by('code', 'id'))
+        if request.user.is_superuser or request.user.has_all_branches or request.user.is_owner():
+            request.user._accessible_branches_list_cache = branches_list
         branches_by_code_list = branches_list
         branch_search = ''
         
@@ -1350,11 +1381,11 @@ def branch_staff_management(request):
             )
         if branch_filter and branch_filter != 'all':
             b_id = branch_filter.replace('branch-', '')
-            qs = qs.filter(Q(branches__id=b_id) | Q(active_branch__id=b_id))
+            qs = qs.filter(Q(branches__id=b_id) | Q(active_branch__id=b_id)).distinct()
         if role_filter and role_filter != 'all':
             qs = qs.filter(role=role_filter)
             
-        qs = qs.distinct().order_by('-is_active', 'employee_id', 'username')
+        qs = qs.order_by('-is_active', 'employee_id', 'username')
         
         from django.core.paginator import Paginator
         paginator = Paginator(qs, 10)
@@ -1366,14 +1397,12 @@ def branch_staff_management(request):
             s.assigned_branches = list(s.branches.all())
             s.branch_ids_str = ','.join(str(b.id) for b in s.assigned_branches)
         
-    custom_roles = CustomRole.objects.all()
-    
-    from users.models import RoleShiftPolicy
-    role_policies = RoleShiftPolicy.objects.all().order_by('id')
+    custom_roles = list(CustomRole.objects.all())
+    role_policies = []
 
     from users.forms import BranchForm, StaffForm
     branch_form = BranchForm()
-    staff_form = StaffForm()
+    staff_form = StaffForm(custom_roles=custom_roles)
     
     context = {
         'branches': branches_list,

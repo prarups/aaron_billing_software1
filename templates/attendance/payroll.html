@@ -17,39 +17,24 @@
         </div>
     </div>
 
-    <!-- Quick Payroll Generator Card (Compact) -->
+    <!-- Quick Payroll Generator Card (Present Month Only) -->
     <div class="card border-0 shadow-sm bg-white mb-3" style="border-radius: 0.75rem; border-left: 4px solid #4f46e5 !important;">
         <div class="card-body py-3 px-3.5">
-            <form method="post" action="{% url 'attendance:generate_payroll' %}" class="row g-2 align-items-end">
+            <form method="post" action="{% url 'attendance:generate_payroll' %}" class="row g-2 align-items-center">
                 {% csrf_token %}
-                <div class="col-6 col-md-3">
-                    <label class="form-label text-xxs fw-bold text-muted mb-1">Month</label>
-                    <select name="month" class="form-select form-select-sm rounded-3">
-                        <option value="1" {% if current_month == 1 %}selected{% endif %}>January</option>
-                        <option value="2" {% if current_month == 2 %}selected{% endif %}>February</option>
-                        <option value="3" {% if current_month == 3 %}selected{% endif %}>March</option>
-                        <option value="4" {% if current_month == 4 %}selected{% endif %}>April</option>
-                        <option value="5" {% if current_month == 5 %}selected{% endif %}>May</option>
-                        <option value="6" {% if current_month == 6 %}selected{% endif %}>June</option>
-                        <option value="7" {% if current_month == 7 %}selected{% endif %}>July</option>
-                        <option value="8" {% if current_month == 8 %}selected{% endif %}>August</option>
-                        <option value="9" {% if current_month == 9 %}selected{% endif %}>September</option>
-                        <option value="10" {% if current_month == 10 %}selected{% endif %}>October</option>
-                        <option value="11" {% if current_month == 11 %}selected{% endif %}>November</option>
-                        <option value="12" {% if current_month == 12 %}selected{% endif %}>December</option>
-                    </select>
+                <input type="hidden" name="month" value="{{ current_month }}">
+                <input type="hidden" name="year" value="{{ current_year }}">
+                <div class="col-12 col-md-6">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1.5 fw-bold" style="font-size: 0.75rem;">
+                            <i class="bi bi-calendar-check-fill me-1"></i> Present Month: {{ current_month_name }} {{ current_year }}
+                        </span>
+                        <span class="text-muted text-xxs">Past &amp; future months are locked.</span>
+                    </div>
                 </div>
-                <div class="col-6 col-md-3">
-                    <label class="form-label text-xxs fw-bold text-muted mb-1">Year</label>
-                    <select name="year" class="form-select form-select-sm rounded-3">
-                        {% for y in years %}
-                            <option value="{{ y }}" {% if current_year == y %}selected{% endif %}>{{ y }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-                <div class="col-12 col-md-6 d-flex align-items-end justify-content-md-end gap-2">
+                <div class="col-12 col-md-6 d-flex align-items-center justify-content-md-end gap-2">
                     <button type="submit" class="btn btn-sm btn-indigo text-white rounded-pill px-4 py-1.5 fw-semibold" style="background-color: #4f46e5;">
-                        <i class="bi bi-calculator me-1"></i> Process / Recalculate Monthly Payroll
+                        <i class="bi bi-calculator me-1"></i> Process / Recalculate {{ current_month_name }} {{ current_year }} Payroll
                     </button>
                 </div>
             </form>

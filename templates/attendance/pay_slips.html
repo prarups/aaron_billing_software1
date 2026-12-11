@@ -175,7 +175,7 @@
     <!-- Month & Year Selector -->
     <div class="ps-card p-3 mb-3">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-            <form method="get" id="paySlipsMonthForm" class="d-flex align-items-center gap-2 m-0">
+            <form method="get" id="paySlipsMonthForm" class="d-flex flex-wrap align-items-center gap-2 m-0">
                 <label class="form-label text-xxs fw-bold text-muted mb-0">Pay Period:</label>
                 <select name="month" class="form-select form-select-sm rounded-pill py-1 text-xs fw-bold" onchange="document.getElementById('paySlipsMonthForm').submit()">
                     <option value="1" {% if selected_month == 1 %}selected{% endif %}>January</option>
@@ -196,6 +196,18 @@
                         <option value="{{ y }}" {% if selected_year == y %}selected{% endif %}>{{ y }}</option>
                     {% endfor %}
                 </select>
+                {% if is_current_month %}
+                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1 fw-bold" style="font-size: 0.68rem;">
+                        <i class="bi bi-calendar-check-fill me-1"></i>Present Month
+                    </span>
+                {% elif is_historical_period %}
+                    <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill px-2.5 py-1 fw-bold" style="font-size: 0.68rem;">
+                        <i class="bi bi-clock-history me-1"></i>Saved History Only
+                    </span>
+                    <a href="{% url 'attendance:pay_slips' %}" class="btn btn-sm btn-outline-primary rounded-pill px-2.5 py-0.5 fw-bold" style="font-size: 0.7rem;">
+                        Back to {{ curr_month_name|slice:":3" }} {{ curr_year }}
+                    </a>
+                {% endif %}
             </form>
 
             <div class="d-flex align-items-center gap-2">
@@ -230,7 +242,7 @@
                     <select name="branch_payroll" class="form-select form-select-sm rounded-pill" onchange="this.form.submit()">
                         <option value="">All Branches</option>
                         {% for b in branches %}
-                            <option value="{{ b.id }}" {% if branch_payroll == b.id|stringformat:"i" %}selected{% endif %}>{{ b.name }}</option>
+                            <option value="{{ b.id }}" {% if branch_payroll_int == b.id %}selected{% endif %}>{{ b.name }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -282,18 +294,18 @@
                         <td>
                             <div class="d-flex flex-wrap gap-1">
                                 <span class="badge rounded-pill px-2 py-0.5" style="background-color: #d1fae5; color: #047857; font-size: 0.65rem; font-weight: 700;">
-                                    Pay Days: {{ payroll.payable_days|floatformat:1 }}d
+                                    Pay Days: {{ payroll.payable_days_val|floatformat:1 }}d
                                 </span>
                                 <span class="badge rounded-pill px-2 py-0.5" style="background-color: #fee2e2; color: #b91c1c; font-size: 0.65rem; font-weight: 700;">
-                                    Leave: {{ payroll.lop_days|floatformat:1 }}d
+                                    Leave: {{ payroll.lop_days_val|floatformat:1 }}d
                                 </span>
                             </div>
                         </td>
                         <td class="fw-bold text-dark">₹ {{ payroll.base_salary }}</td>
                         <td class="text-danger fw-bold">
                             <div>- ₹ {{ payroll.deductions }}</div>
-                            {% if payroll.late_deduction_amount > 0 %}
-                                <small class="text-muted d-block" style="font-size: 0.65rem; font-weight: normal;">Late Cut: -₹ {{ payroll.late_deduction_amount }}</small>
+                            {% if payroll.late_ded_val > 0 %}
+                                <small class="text-muted d-block" style="font-size: 0.65rem; font-weight: normal;">Late Cut: -₹ {{ payroll.late_ded_val }}</small>
                             {% endif %}
                         </td>
                         <td class="text-success fw-bold fs-6">₹ {{ payroll.net_salary }}</td>
@@ -329,13 +341,13 @@
                                             '{{ payroll.net_salary }}',
                                             '{{ payroll.present_days }}',
                                             '{{ payroll.late_days }}',
-                                            '{{ payroll.lop_days }}',
-                                            '{{ payroll.payable_days|floatformat:1 }}',
-                                            '{{ payroll.total_days_in_month }}',
+                                            '{{ payroll.lop_days_val }}',
+                                            '{{ payroll.payable_days_val|floatformat:1 }}',
+                                            '{{ payroll.total_days_val }}',
                                             '{{ selected_month }}/{{ selected_year }}',
                                             '{{ payroll.status }}',
-                                            '{{ payroll.late_deduction_amount }}',
-                                            '{{ payroll.lop_deduction_amount }}'
+                                            '{{ payroll.late_ded_val }}',
+                                            '{{ payroll.lop_ded_val }}'
                                         )">
                                     <i class="bi bi-file-earmark-pdf-fill me-1"></i> View Pay Slip
                                 </button>
@@ -356,8 +368,16 @@
                     {% empty %}
                     <tr>
                         <td colspan="8" class="text-center py-4 text-muted">
-                            No pay slips found for {{ selected_month }}/{{ selected_year }}.<br>
-                            Go to <a href="{% url 'attendance:payroll_list' %}">Salary Configs</a> to calculate payroll.
+                            {% if is_historical_period %}
+                                <i class="bi bi-clock-history d-block fs-4 mb-1 opacity-50"></i>
+                                No saved salary history found for <strong>{{ selected_month_name }} {{ selected_year }}</strong>.<br>
+                                <a href="{% url 'attendance:pay_slips' %}" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-1 mt-2 fw-bold">
+                                    View Present Month ({{ curr_month_name }} {{ curr_year }})
+                                </a>
+                            {% else %}
+                                No pay slips found for {{ selected_month_name }} {{ selected_year }}.<br>
+                                Go to <a href="{% url 'attendance:payroll_list' %}">Salary Configs</a> to calculate present-month payroll.
+                            {% endif %}
                         </td>
                     </tr>
                     {% endfor %}
@@ -627,11 +647,11 @@
                 </div>
 
                 <div id="bankModalAlert" class="alert alert-success border-0 shadow-sm rounded-3 mb-3 p-2.5 small d-none align-items-center gap-2" style="font-size: 0.8rem; background-color: #d1fae5; color: #065f46;">
-                    <i class="bi bi-check-circle-fill text-success fs-6"></i>
+                    <i id="bankModalAlertIcon" class="bi bi-check-circle-fill text-success fs-6"></i>
                     <span id="bankModalAlertMsg">Bank details saved successfully!</span>
                 </div>
 
-                <form id="editBankForm">
+                <form id="editBankForm" novalidate>
                     <input type="hidden" id="bankUserId">
 
                     <div class="mb-2.5">
@@ -646,8 +666,9 @@
 
                     <div class="row g-2 mb-2.5">
                         <div class="col-6">
-                            <label class="form-label text-muted fw-bold mb-1" style="font-size: 0.7rem; text-transform: uppercase;">Account Number</label>
-                            <input type="text" id="bankAccNoInput" class="form-control form-control-sm rounded-2" placeholder="e.g. 501002938471" maxlength="20" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'')">
+                            <label class="form-label text-muted fw-bold mb-1" style="font-size: 0.7rem; text-transform: uppercase;">Account Number <span class="text-danger">*</span></label>
+                            <input type="text" id="bankAccNoInput" class="form-control form-control-sm rounded-2" placeholder="e.g. 501002938471" maxlength="20" inputmode="numeric" required oninput="this.value=this.value.replace(/[^0-9]/g,''); this.classList.remove('is-invalid'); document.getElementById('bankAccNoError').classList.add('d-none');">
+                            <div id="bankAccNoError" class="text-danger fw-semibold mt-1 d-none" style="font-size: 0.7rem;"></div>
                         </div>
                         <div class="col-6">
                             <label class="form-label text-muted fw-bold mb-1" style="font-size: 0.7rem; text-transform: uppercase;">IFSC Code</label>
@@ -686,6 +707,13 @@
         if (alertBox) {
             alertBox.classList.add('d-none');
             alertBox.classList.remove('d-flex');
+        }
+        const accInput = document.getElementById('bankAccNoInput');
+        if (accInput) accInput.classList.remove('is-invalid');
+        const accErr = document.getElementById('bankAccNoError');
+        if (accErr) {
+            accErr.textContent = '';
+            accErr.classList.add('d-none');
         }
         const btn = document.getElementById('saveBankBtn');
         if (btn) {
@@ -765,20 +793,71 @@
         }
     }
 
+    function showBankModalAlert(message, isError) {
+        const alertBox = document.getElementById('bankModalAlert');
+        const alertMsg = document.getElementById('bankModalAlertMsg');
+        const alertIcon = document.getElementById('bankModalAlertIcon');
+        if (!alertBox || !alertMsg) return;
+        alertMsg.textContent = message;
+        if (isError) {
+            alertBox.style.backgroundColor = '#fee2e2';
+            alertBox.style.color = '#991b1b';
+            if (alertIcon) alertIcon.className = 'bi bi-exclamation-triangle-fill text-danger fs-6';
+        } else {
+            alertBox.style.backgroundColor = '#d1fae5';
+            alertBox.style.color = '#065f46';
+            if (alertIcon) alertIcon.className = 'bi bi-check-circle-fill text-success fs-6';
+        }
+        alertBox.classList.remove('d-none');
+        alertBox.classList.add('d-flex');
+    }
+
     if (document.getElementById('editBankForm')) {
         document.getElementById('editBankForm').addEventListener('submit', function(e) {
             e.preventDefault();
             const userId = document.getElementById('bankUserId').value;
             const designation = document.getElementById('bankDesignation').value;
             const bankName = document.getElementById('bankNameInput').value;
-            const accNo = document.getElementById('bankAccNoInput').value;
-            const ifsc = document.getElementById('bankIfscInput').value;
+            const accInput = document.getElementById('bankAccNoInput');
+            const accErr = document.getElementById('bankAccNoError');
+            const accNo = (accInput.value || '').trim();
+            const ifsc = (document.getElementById('bankIfscInput').value || '').trim().toUpperCase();
             const doj = document.getElementById('bankDojInput').value;
+
+            const alertBox = document.getElementById('bankModalAlert');
+            if (alertBox) {
+                alertBox.classList.add('d-none');
+                alertBox.classList.remove('d-flex');
+            }
+
+            // Client-side validation for Account Number
+            if (!accNo) {
+                accInput.classList.add('is-invalid');
+                if (accErr) {
+                    accErr.textContent = 'Account number is required.';
+                    accErr.classList.remove('d-none');
+                }
+                showBankModalAlert('Account number is required and cannot be left blank.', true);
+                accInput.focus();
+                return;
+            }
+            if (!/^\d+$/.test(accNo) || accNo.length < 8 || accNo.length > 20) {
+                accInput.classList.add('is-invalid');
+                if (accErr) {
+                    accErr.textContent = 'Must be 8–20 digits only.';
+                    accErr.classList.remove('d-none');
+                }
+                showBankModalAlert('Account number must be between 8 and 20 digits long (numbers only).', true);
+                accInput.focus();
+                return;
+            }
+            if (ifsc && (!/^[A-Z0-9]+$/.test(ifsc) || ifsc.length !== 11)) {
+                showBankModalAlert('IFSC code must be exactly 11 alphanumeric characters (e.g., SBIN0001234).', true);
+                document.getElementById('bankIfscInput').focus();
+                return;
+            }
             
             const btn = document.getElementById('saveBankBtn');
-            const alertBox = document.getElementById('bankModalAlert');
-            const alertMsg = document.getElementById('bankModalAlertMsg');
-            
             if (btn) {
                 btn.disabled = true;
                 btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Saving...';
@@ -803,11 +882,7 @@
             .then(res => res.json())
             .then(data => {
                 if (data.success) {
-                    if (alertBox && alertMsg) {
-                        alertMsg.textContent = data.message;
-                        alertBox.classList.remove('d-none');
-                        alertBox.classList.add('d-flex');
-                    }
+                    showBankModalAlert(data.message, false);
                     if (btn) {
                         btn.classList.remove('btn-primary');
                         btn.classList.add('btn-success');
@@ -820,7 +895,7 @@
                         location.reload();
                     }, 800);
                 } else {
-                    alert(data.message || 'Failed to update bank details.');
+                    showBankModalAlert(data.message || 'Failed to update bank details.', true);
                     if (btn) {
                         btn.disabled = false;
                         btn.innerHTML = 'Save Details';
@@ -829,6 +904,7 @@
             })
             .catch(err => {
                 console.error("AJAX error:", err);
+                showBankModalAlert('Network error while saving bank details. Please try again.', true);
                 if (btn) {
                     btn.disabled = false;
                     btn.innerHTML = 'Save Details';

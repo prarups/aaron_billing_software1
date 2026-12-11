@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Aaron Billing{% endblock %}</title>
-    {% load static %}
+    {% load static l10n %}
     <!-- Bootstrap 5 CSS -->
     <link href="{% static 'css/vendor/bootstrap.min.css' %}" rel="stylesheet">
     <!-- Google Fonts: Inter & Outfit -->
@@ -261,20 +261,23 @@
                 </a>
                 
                 {% if user.is_authenticated %}
-                    {% if user.has_all_branches or user.is_owner or user.is_manager or user.get_accessible_branches.count > 1 %}
+                    {% with user_branches=user.accessible_branches_list %}
+                    {% if user.has_all_branches or user.is_owner or user.is_manager or user_branches|length > 1 %}
                         <form method="post" action="{% url 'switch_branch' %}" class="m-0">
                             {% csrf_token %}
                             <div class="input-group input-group-sm" style="max-width: 250px;">
                                 <span class="input-group-text bg-light border-0 rounded-start-pill"><i class="bi bi-shop"></i></span>
                                 <select name="branch_id" class="form-select border-0 bg-light rounded-end-pill" data-no-search onchange="this.form.submit()">
+                                    {% localize off %}
                                     {% if user.has_all_branches or user.is_owner or user.role == 'regional_manager' or user.dashboard_access == 'regional_manager' %}
-                                    <option value="all" {% if not user.active_branch %}selected{% endif %}>🏢 All Branches</option>
+                                    <option value="all" {% if not user.active_branch_id %}selected{% endif %}>🏢 All Branches</option>
                                     {% endif %}
-                                    {% for b in user.get_accessible_branches %}
-                                    <option value="{{ b.id }}" {% if user.active_branch and b.id == user.active_branch.id %}selected{% endif %}>
+                                    {% for b in user_branches %}
+                                    <option value="{{ b.id }}" {% if user.active_branch_id and b.id == user.active_branch_id %}selected{% endif %}>
                                         {{ b.name }}
                                     </option>
                                     {% endfor %}
+                                    {% endlocalize %}
                                 </select>
                             </div>
                         </form>
@@ -283,6 +286,7 @@
                     {% else %}
                         <span class="navbar-text fw-bold text-primary"><i class="bi bi-shop me-1"></i>🏢 All Branches</span>
                     {% endif %}
+                    {% endwith %}
                 {% endif %}
 
                 <!-- Exit POS Button -->
@@ -307,30 +311,34 @@
                 </a>
 
                 {% if user.is_authenticated %}
-                    {% if user.has_all_branches or user.is_owner or user.is_manager or user.get_accessible_branches.count > 1 %}
+                    {% with user_branches=user.accessible_branches_list %}
+                    {% if user.has_all_branches or user.is_owner or user.is_manager or user_branches|length > 1 %}
                         <form method="post" action="{% url 'switch_branch' %}" class="m-0">
                             {% csrf_token %}
                             <div class="input-group input-group-sm" style="max-width: 250px;">
                                 <span class="input-group-text bg-light border-0 rounded-start-pill"><i class="bi bi-shop"></i></span>
                                 <select name="branch_id" class="form-select border-0 bg-light rounded-end-pill" data-no-search onchange="this.form.submit()">
+                                    {% localize off %}
                                     {% if user.has_all_branches or user.is_owner or user.role == 'regional_manager' or user.dashboard_access == 'regional_manager' %}
-                                    <option value="all" {% if not user.active_branch %}selected{% endif %}>🏢 All Branches</option>
+                                    <option value="all" {% if not user.active_branch_id %}selected{% endif %}>🏢 All Branches</option>
                                     {% endif %}
-                                    {% for b in user.get_accessible_branches %}
-                                    <option value="{{ b.id }}" {% if user.active_branch and b.id == user.active_branch.id %}selected{% endif %}>
+                                    {% for b in user_branches %}
+                                    <option value="{{ b.id }}" {% if user.active_branch_id and b.id == user.active_branch_id %}selected{% endif %}>
                                         {{ b.name }}
                                     </option>
                                     {% endfor %}
+                                    {% endlocalize %}
                                 </select>
                             </div>
                         </form>
                     {% elif user.active_branch %}
                         <span class="navbar-text fw-bold text-primary"><i class="bi bi-shop me-1"></i>{{ user.active_branch.name }}</span>
-                    {% elif user.get_accessible_branches.count == 1 %}
-                        <span class="navbar-text fw-bold text-primary"><i class="bi bi-shop me-1"></i>{{ user.get_accessible_branches.first.name }}</span>
+                    {% elif user_branches|length == 1 %}
+                        <span class="navbar-text fw-bold text-primary"><i class="bi bi-shop me-1"></i>{{ user_branches.0.name }}</span>
                     {% else %}
                         <span class="navbar-text fw-bold text-primary"><i class="bi bi-shop me-1"></i>🏢 All Branches</span>
                     {% endif %}
+                    {% endwith %}
                 {% endif %}
             </div>
 
@@ -549,7 +557,7 @@
 
     <footer class="footer mt-auto py-3 bg-white border-top shadow-sm text-center">
         <div class="container-fluid">
-            <span class="text-muted small">Build version: <strong class="text-primary">2.3</strong> | Release Date: <strong>2026-12-02</strong> | Time: <strong>10:46 AM</strong></span>
+            <span class="text-muted small">Build version: <strong class="text-primary">2.4</strong> | Release Date: <strong>2026-12-11</strong> | Time: <strong>10:49 AM</strong></span>
         </div>
     </footer>
 

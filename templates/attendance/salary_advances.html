@@ -441,6 +441,29 @@
         </div>
     </div>
 
+    {% if prior_unsettled_staff_count > 0 %}
+    <div class="alert border-0 rounded-4 shadow-sm mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2.5"
+         style="background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); border: 1px solid #fde68a !important; color: #92400e; font-size: 0.78rem;">
+        <div class="d-flex align-items-center gap-2">
+            <i class="bi bi-exclamation-triangle-fill text-warning fs-5 flex-shrink-0"></i>
+            <div>
+                <strong>{{ prior_unsettled_staff_count }} employee{{ prior_unsettled_staff_count|pluralize }}</strong>
+                still {{ prior_unsettled_staff_count|pluralize:"has,have" }} unsettled previous-month advance(s) totaling
+                <strong>₹ {{ prior_unsettled_total|floatformat:2 }}</strong> (from {{ prior_unsettled_oldest_label }}).
+                New {{ selected_month_name }} advances are blocked for those employees until the old advance is settled in Pay Slips.
+            </div>
+        </div>
+        <div class="d-flex gap-1.5 flex-shrink-0">
+            <a href="?month={{ prior_unsettled_oldest_month }}&year={{ prior_unsettled_oldest_year }}" class="btn btn-sm btn-outline-warning text-dark fw-bold rounded-pill px-3 py-1" style="font-size: 0.7rem;">
+                View {{ prior_unsettled_oldest_label }}
+            </a>
+            <a href="{% url 'attendance:pay_slips' %}?month={{ prior_unsettled_oldest_month }}&year={{ prior_unsettled_oldest_year }}" class="btn btn-sm btn-warning text-dark fw-bold rounded-pill px-3 py-1" style="font-size: 0.7rem;">
+                Settle in Pay Slips &rarr;
+            </a>
+        </div>
+    </div>
+    {% endif %}
+
     <!-- Main 2-Column Workspace -->
     <div class="row g-3 align-items-start">
         <!-- Left: Record Salary Advance Form -->
@@ -457,6 +480,18 @@
                 </div>
 
                 <div class="p-3">
+                    {% if not can_record_advance %}
+                    <div class="p-3 rounded-3 border text-center" style="background: #f8fafc; border-color: #e2e8f0 !important;">
+                        <i class="bi bi-lock-fill text-secondary fs-3 d-block mb-2"></i>
+                        <div class="fw-bold text-dark mb-1" style="font-size: 0.84rem;">Closed Historical Period ({{ selected_month_name }} {{ selected_year }})</div>
+                        <p class="text-muted mb-3" style="font-size: 0.73rem;">
+                            You are viewing saved advance history for <strong>{{ selected_month_name }} {{ selected_year }}</strong>. New advances can only be recorded for the present month.
+                        </p>
+                        <a href="?month={{ curr_month }}&year={{ curr_year }}" class="btn btn-sm btn-primary rounded-pill px-3 py-1.5 fw-bold" style="background: #4f46e5; border-color: #4f46e5;">
+                            <i class="bi bi-calendar-check me-1"></i> Switch to {{ curr_month_name }} {{ curr_year }}
+                        </a>
+                    </div>
+                    {% else %}
                     <form method="post" action="{% url 'attendance:salary_advance_create' %}" id="salaryAdvanceForm" autocomplete="off">
                         {% csrf_token %}
                         <input type="hidden" name="month" value="{{ selected_month }}">
@@ -524,7 +559,7 @@
                         <div id="advEligibilityBox" class="p-2.5 rounded-3 border mb-3 d-none" style="background: #f8fafc; border-color: #e2e8f0 !important;">
                             <div class="sa-elig-grid">
                                 <div class="sa-elig-tile">
-                                    <span class="sa-elig-tile-label">Base Salary</span>
+                                    <span id="advInfoBaseLabel" class="sa-elig-tile-label">Eligible Cap</span>
                                     <span id="advInfoBase" class="sa-elig-tile-val text-dark">₹ 0</span>
                                 </div>
                                 <div class="sa-elig-tile">
@@ -537,6 +572,21 @@
                                 </div>
                             </div>
 
+                            <div id="advProratedInfo" class="mt-2 p-2 rounded-2 d-none" style="background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; font-size: 0.71rem;">
+                                <i class="bi bi-calendar-range-fill me-1"></i>
+                                <span id="advProratedInfoMsg"></span>
+                            </div>
+                            <div id="advPriorUnsettledWarning" class="mt-2 p-2 rounded-2 d-none" style="background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 0.71rem;">
+                                <div class="fw-bold"><i class="bi bi-lock-fill me-1"></i>Unsettled Previous Advance</div>
+                                <div id="advPriorUnsettledMsg" class="mt-0.5"></div>
+                                <a id="advSettlePriorLink" href="#" class="btn btn-xs btn-danger rounded-pill px-2.5 py-0.5 fw-bold mt-1.5" style="font-size: 0.68rem;">
+                                    <i class="bi bi-check2-circle me-1"></i>Settle Previous Month in Pay Slips &rarr;
+                                </a>
+                            </div>
+                            <div id="advNotJoinedWarning" class="mt-2 p-2 rounded-2 d-none" style="background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 0.71rem;">
+                                <i class="bi bi-calendar-x-fill me-1"></i>
+                                <span id="advNotJoinedMsg"></span>
+                            </div>
                             <div id="advPaidWarning" class="mt-2 p-2 rounded-2 d-none" style="background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 0.71rem;">
                                 <i class="bi bi-exclamation-triangle-fill me-1"></i>
                                 <strong>Payroll already PAID</strong> for {{ selected_month_name }} {{ selected_year }}. Advances must be recorded before salary settlement.
@@ -550,7 +600,7 @@
                             </div>
                             <div id="advLimitExhaustedWarning" class="mt-2 p-2 rounded-2 d-none" style="background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 0.71rem;">
                                 <i class="bi bi-exclamation-triangle-fill me-1"></i>
-                                Full monthly salary limit is already taken as advance for this month.
+                                Full eligible salary limit is already taken as advance for this month.
                             </div>
                         </div>
 
@@ -609,6 +659,7 @@
                             <i class="bi bi-plus-circle-fill me-1"></i> Record Advance
                         </button>
                     </form>
+                    {% endif %}
                 </div>
             </div>
         </div>
@@ -812,6 +863,12 @@
         staffDirectory.forEach(s => { staffById[String(s.id)] = s; });
 
         const salaryConfigUrlTemplate = "{% url 'attendance:salary_config' 0 %}";
+        const paySlipsUrlBase = "{% url 'attendance:pay_slips' %}";
+        const staffSearchUrl = "{% url 'attendance:salary_advance_staff_search' %}";
+        const selectedMonthVal = "{{ selected_month }}";
+        const selectedYearVal = "{{ selected_year }}";
+        let searchDebounceTimer = null;
+        let activeFetchSeq = 0;
         const form = document.getElementById('salaryAdvanceForm');
         const userIdInput = document.getElementById('advUserIdInput');
         const pickerRoot = document.getElementById('empPickerRoot');
@@ -825,9 +882,17 @@
         const chipClearBtn = document.getElementById('advChipClearBtn');
 
         const infoBox = document.getElementById('advEligibilityBox');
+        const infoBaseLabel = document.getElementById('advInfoBaseLabel');
         const infoBase = document.getElementById('advInfoBase');
         const infoTaken = document.getElementById('advInfoTaken');
         const infoRem = document.getElementById('advInfoRemaining');
+        const proratedInfo = document.getElementById('advProratedInfo');
+        const proratedInfoMsg = document.getElementById('advProratedInfoMsg');
+        const priorWarn = document.getElementById('advPriorUnsettledWarning');
+        const priorWarnMsg = document.getElementById('advPriorUnsettledMsg');
+        const settlePriorLink = document.getElementById('advSettlePriorLink');
+        const notJoinedWarn = document.getElementById('advNotJoinedWarning');
+        const notJoinedMsg = document.getElementById('advNotJoinedMsg');
         const paidWarn = document.getElementById('advPaidWarning');
         const zeroSalWarn = document.getElementById('advZeroSalaryWarning');
         const configSalLink = document.getElementById('advConfigSalaryLink');
@@ -860,28 +925,8 @@
             activeHighlightIdx = -1;
         }
 
-        function renderDropdown(query) {
-            if (!dropdown) return;
-            const q = (query || '').trim().toLowerCase();
-            if (!q) {
-                activeMatches = staffDirectory.slice(0, 25);
-            } else {
-                const matched = [];
-                for (let i = 0; i < staffDirectory.length; i++) {
-                    const s = staffDirectory[i];
-                    if (
-                        s.name.toLowerCase().includes(q) ||
-                        s.username.toLowerCase().includes(q) ||
-                        s.emp_id.toLowerCase().includes(q) ||
-                        s.branch.toLowerCase().includes(q)
-                    ) {
-                        matched.push(s);
-                        if (matched.length >= 30) break;
-                    }
-                }
-                activeMatches = matched;
-            }
-
+        function renderMatches(matches, query) {
+            activeMatches = matches;
             activeHighlightIdx = activeMatches.length > 0 ? 0 : -1;
 
             if (activeMatches.length === 0) {
@@ -896,9 +941,18 @@
                     const initial = (s.name || s.username || '?').charAt(0).toUpperCase();
                     const branchPart = s.branch ? ` &middot; <span class="text-primary">${escapeHtml(s.branch)}</span>` : '';
                     const empIdPart = s.emp_id ? ` &middot; ID: <strong>${escapeHtml(s.emp_id)}</strong>` : '';
-                    const salBadge = s.base_salary > 0
-                        ? `<span class="badge bg-success-subtle text-success rounded-pill" style="font-size: 0.62rem;">₹${Math.round(s.base_salary)}</span>`
-                        : `<span class="badge bg-danger-subtle text-danger rounded-pill" style="font-size: 0.62rem;">No Salary</span>`;
+                    let salBadge;
+                    if (s.has_prior_unsettled) {
+                        salBadge = `<span class="badge bg-danger-subtle text-danger rounded-pill" style="font-size: 0.62rem;">Old Adv ₹${Math.round(s.prior_unsettled_amount)}</span>`;
+                    } else if (s.is_not_joined) {
+                        salBadge = `<span class="badge bg-secondary-subtle text-secondary rounded-pill" style="font-size: 0.62rem;">Joined ${escapeHtml(s.doj)}</span>`;
+                    } else if (s.base_salary > 0 && s.is_prorated) {
+                        salBadge = `<span class="badge bg-primary-subtle text-primary rounded-pill" style="font-size: 0.62rem;">Cap ₹${Math.round(s.eligible_salary)} (${s.eligible_days}/${s.days_in_month}d)</span>`;
+                    } else if (s.base_salary > 0) {
+                        salBadge = `<span class="badge bg-success-subtle text-success rounded-pill" style="font-size: 0.62rem;">₹${Math.round(s.base_salary)}</span>`;
+                    } else {
+                        salBadge = `<span class="badge bg-danger-subtle text-danger rounded-pill" style="font-size: 0.62rem;">No Salary</span>`;
+                    }
                     return `
                         <div class="sa-emp-option ${idx === 0 ? 'active' : ''}" data-uid="${s.id}" data-idx="${idx}">
                             <div class="d-flex align-items-center gap-2 text-truncate">
@@ -914,6 +968,30 @@
                 }).join('');
             }
             dropdown.classList.remove('d-none');
+        }
+
+        function renderDropdown(query) {
+            if (!dropdown) return;
+            const q = (query || '').trim();
+            if (!q) {
+                clearTimeout(searchDebounceTimer);
+                renderMatches(staffDirectory.slice(0, 25), '');
+                return;
+            }
+            clearTimeout(searchDebounceTimer);
+            const reqSeq = ++activeFetchSeq;
+            searchDebounceTimer = setTimeout(() => {
+                const url = `${staffSearchUrl}?q=${encodeURIComponent(q)}&month=${encodeURIComponent(selectedMonthVal)}&year=${encodeURIComponent(selectedYearVal)}`;
+                fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                    .then(r => r.json())
+                    .then(data => {
+                        if (reqSeq !== activeFetchSeq) return;
+                        const results = data.results || [];
+                        results.forEach(s => { staffById[String(s.id)] = s; });
+                        renderMatches(results, q);
+                    })
+                    .catch(() => {});
+            }, 120);
         }
 
         function updateHighlight() {
@@ -953,19 +1031,50 @@
 
             // Update Eligibility Preview Box
             if (infoBox) infoBox.classList.remove('d-none');
-            if (infoBase) infoBase.textContent = '₹ ' + s.base_salary.toFixed(2);
+            const capVal = s.eligible_salary !== undefined ? s.eligible_salary : s.base_salary;
+            if (infoBaseLabel) infoBaseLabel.textContent = s.is_prorated ? 'Prorated Cap' : 'Base Salary';
+            if (infoBase) infoBase.textContent = '₹ ' + capVal.toFixed(2);
             if (infoTaken) infoTaken.textContent = '₹ ' + s.already_taken.toFixed(2);
             if (infoRem) infoRem.textContent = '₹ ' + s.remaining.toFixed(2);
             if (configSalLink) {
                 configSalLink.href = salaryConfigUrlTemplate.replace('/0/', '/' + s.id + '/');
             }
 
+            if (proratedInfo && proratedInfoMsg) {
+                if (s.is_prorated && !s.is_not_joined && s.base_salary > 0) {
+                    const dojText = s.doj ? `Joined ${s.doj} · ` : '';
+                    proratedInfoMsg.textContent = `${dojText}${s.eligible_days}/${s.days_in_month} eligible days in this month → Prorated Max: ₹${capVal.toFixed(2)} (Full Monthly Base: ₹${s.base_salary.toFixed(2)}).`;
+                    proratedInfo.classList.remove('d-none');
+                } else {
+                    proratedInfo.classList.add('d-none');
+                }
+            }
+            if (priorWarn && priorWarnMsg) {
+                if (s.has_prior_unsettled) {
+                    priorWarnMsg.textContent = `This employee still has ₹${s.prior_unsettled_amount.toFixed(2)} unsettled advance from ${s.prior_unsettled_label}. Settle the previous month's payroll before recording a new advance.`;
+                    if (settlePriorLink) {
+                        settlePriorLink.href = `${paySlipsUrlBase}?month=${s.prior_unsettled_month}&year=${s.prior_unsettled_year}`;
+                    }
+                    priorWarn.classList.remove('d-none');
+                } else {
+                    priorWarn.classList.add('d-none');
+                }
+            }
+            if (notJoinedWarn && notJoinedMsg) {
+                if (s.is_not_joined) {
+                    notJoinedMsg.textContent = `Not eligible for this month — employee joined on ${s.doj}.`;
+                    notJoinedWarn.classList.remove('d-none');
+                } else {
+                    notJoinedWarn.classList.add('d-none');
+                }
+            }
+
             if (paidWarn) paidWarn.classList.toggle('d-none', !s.is_paid);
-            if (zeroSalWarn) zeroSalWarn.classList.toggle('d-none', s.is_paid || s.base_salary > 0);
-            if (limitWarn) limitWarn.classList.toggle('d-none', s.is_paid || s.base_salary <= 0 || s.remaining > 0);
+            if (zeroSalWarn) zeroSalWarn.classList.toggle('d-none', s.is_paid || s.has_prior_unsettled || s.is_not_joined || s.base_salary > 0);
+            if (limitWarn) limitWarn.classList.toggle('d-none', s.is_paid || s.has_prior_unsettled || s.is_not_joined || s.base_salary <= 0 || s.remaining > 0);
 
             closeDropdown();
-            if (amtInput && !s.is_paid && s.remaining > 0) {
+            if (amtInput && !s.is_paid && !s.has_prior_unsettled && !s.is_not_joined && s.remaining > 0) {
                 amtInput.focus();
             }
         }
@@ -977,6 +1086,9 @@
             if (searchClearBtn) searchClearBtn.classList.add('d-none');
             if (selectedChip) selectedChip.classList.add('d-none');
             if (infoBox) infoBox.classList.add('d-none');
+            if (proratedInfo) proratedInfo.classList.add('d-none');
+            if (priorWarn) priorWarn.classList.add('d-none');
+            if (notJoinedWarn) notJoinedWarn.classList.add('d-none');
             if (paidWarn) paidWarn.classList.add('d-none');
             if (zeroSalWarn) zeroSalWarn.classList.add('d-none');
             if (limitWarn) limitWarn.classList.add('d-none');
@@ -1072,6 +1184,16 @@
                     showFormError('Payroll is already marked PAID for this month. Advances must be recorded before salary settlement.');
                     return;
                 }
+                if (s.has_prior_unsettled) {
+                    e.preventDefault();
+                    showFormError('Cannot record a new advance: this employee still has ₹' + s.prior_unsettled_amount.toFixed(2) + ' unsettled advance from ' + s.prior_unsettled_label + '. Please settle the previous month\'s payroll first.');
+                    return;
+                }
+                if (s.is_not_joined) {
+                    e.preventDefault();
+                    showFormError('Cannot record an advance for this month: employee joined on ' + s.doj + '.');
+                    return;
+                }
                 if (s.base_salary <= 0) {
                     e.preventDefault();
                     showFormError('Monthly Base Salary is ₹0.00 for this employee. Click "Configure Salary" above to set it first.');
@@ -1079,7 +1201,7 @@
                 }
                 if (s.remaining <= 0) {
                     e.preventDefault();
-                    showFormError('This employee has already reached 100% of their Monthly Base Salary limit for this month.');
+                    showFormError('This employee has already reached 100% of their eligible salary limit for this month.');
                     return;
                 }
                 const amt = parseFloat(amtInput ? amtInput.value : '0');

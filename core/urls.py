@@ -16,6 +16,8 @@ urlpatterns = [
     path('products/adjust-stock/<int:reg_id>/history/', views.view_stock_adjustments, name='view_stock_adjustments'),
     path('reports/stock-pivot/', views.stock_pivot_report, name='stock_pivot_report'),
     path('reports/stock-pivot/export/', views.export_stock_pivot_excel, name='export_stock_pivot_excel'),
+    path('reports/stock-pivot/export-csv/', views.export_stock_ledger_csv, name='export_stock_ledger_csv'),
+    path('reports/stock-pivot/export-branch-summary-csv/', views.export_stock_branch_summary_csv, name='export_stock_branch_summary_csv'),
     path('pos/', views.pos_view, name='pos_view'),
     path('api/recent-bills/', views.api_recent_bills, name='api_recent_bills'),
     

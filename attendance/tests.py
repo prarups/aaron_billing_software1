@@ -3,7 +3,7 @@ from django.urls import reverse
 from django.utils import timezone
 from users.models import User
 from core.models import Branch
-from .models import Attendance, LeaveRequest, PermissionRequest, SalaryConfig, MonthlyPayroll, SalaryAdvance
+from .models import Attendance, LeaveRequest, PermissionRequest, SalaryConfig, MonthlyPayroll, SalaryAdvance, GlobalPermissionPolicy
 import datetime
 import calendar
 from decimal import Decimal
@@ -559,6 +559,14 @@ class AttendanceTestCase(TestCase):
         self.client.login(username="staff_user", password="testpassword")
 
         with patch('attendance.views.timezone.localtime', return_value=fixed_now):
+            # 0. GET /attendance/permissions/ auto-selects 02:30 PM (PM active, not hardcoded 09:00 AM)
+            res_get = self.client.get(reverse('attendance:permission_list'))
+            self.assertEqual(res_get.status_code, 200)
+            self.assertEqual(res_get.context['default_start_hour'], '02')
+            self.assertEqual(res_get.context['default_start_min'], '30')
+            self.assertEqual(res_get.context['default_start_period'], 'PM')
+            self.assertEqual(res_get.context['default_end_period'], 'PM')
+
             # 1. Past date in the same month (24 Nov when today is 26 Nov) -> rejected
             res_past_day = self.client.post(reverse('attendance:permission_request'), {
                 'date': '2026-11-24',
@@ -835,3 +843,395 @@ class AttendanceTestCase(TestCase):
             'payment_mode': 'cash',
         })
         self.assertEqual(SalaryAdvance.objects.filter(user=self.staff, month=today.month, year=today.year).count(), 2)
+
+    def test_base_salary_change_updates_draft_payslip_not_paid(self):
+        today = timezone.localdate()
+        # Previous month (paid - must stay locked)
+        prev_year = today.year if today.month > 1 else today.year - 1
+        prev_month = today.month - 1 if today.month > 1 else 12
+
+        # Ensure staff joined before prev_month
+        self.staff.date_of_joining = datetime.date(prev_year, prev_month, 1)
+        self.staff.save(update_fields=['date_of_joining'])
+
+        # Seed 1 paid payslip for previous month and 1 draft payslip for current month with old base salary 30000
+        paid_prev = MonthlyPayroll.objects.create(
+            user=self.staff,
+            month=prev_month,
+            year=prev_year,
+            base_salary=Decimal('30000.00'),
+            deductions=Decimal('0.00'),
+            net_salary=Decimal('30000.00'),
+            status='paid',
+        )
+        draft_curr = MonthlyPayroll.objects.create(
+            user=self.staff,
+            month=today.month,
+            year=today.year,
+            base_salary=Decimal('30000.00'),
+            deductions=Decimal('0.00'),
+            net_salary=Decimal('30000.00'),
+            status='draft',
+        )
+
+        # 1. Owner updates Base Salary from 30000 -> 45000 via salary_config
+        self.client.login(username="owner_user", password="testpassword")
+        res = self.client.post(reverse('attendance:salary_config', args=[self.staff.id]), {
+            'monthly_base_salary': '45000.00',
+        })
+        self.assertEqual(res.status_code, 302)
+
+        # Draft current-month payslip must immediately reflect 45000; paid previous month must remain 30000
+        draft_curr.refresh_from_db()
+        paid_prev.refresh_from_db()
+        self.assertEqual(draft_curr.base_salary, Decimal('45000.00'))
+        self.assertEqual(paid_prev.base_salary, Decimal('30000.00'))
+
+        # Pay Slips page must show 45000.00 in statement
+        ps_res = self.client.get(reverse('attendance:pay_slips'), {'month': today.month, 'year': today.year})
+        self.assertEqual(ps_res.status_code, 200)
+        staff_row = next(p for p in ps_res.context['payrolls'] if p.user_id == self.staff.id)
+        self.assertEqual(staff_row.base_salary, Decimal('45000.00'))
+        self.assertContains(ps_res, '45000.00')
+
+        # 2. Even if SalaryConfig is changed directly in DB (stale draft), pay_slips_view auto-syncs it on load
+        self.salary_config.refresh_from_db()
+        self.salary_config.monthly_base_salary = Decimal('52000.00')
+        self.salary_config.save(update_fields=['monthly_base_salary'])
+
+        ps_res2 = self.client.get(reverse('attendance:pay_slips'), {'month': today.month, 'year': today.year})
+        self.assertEqual(ps_res2.status_code, 200)
+        draft_curr.refresh_from_db()
+        self.assertEqual(draft_curr.base_salary, Decimal('52000.00'))
+        self.assertContains(ps_res2, '52000.00')
+
+    def test_update_bank_details_requires_valid_account_number(self):
+        import json
+        self.client.login(username="owner_user", password="testpassword")
+        url = reverse('attendance:update_bank_details_ajax', args=[self.staff.id])
+
+        # 1. Empty / whitespace account number must be rejected (not saved)
+        res_empty = self.client.post(
+            url,
+            data=json.dumps({
+                'bank_name': 'HDFC Bank',
+                'account_number': '   ',
+                'ifsc_code': 'HDFC0001234',
+                'designation': 'Sales Staff',
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_empty.status_code, 400)
+        self.assertFalse(res_empty.json()['success'])
+        self.assertIn('required', res_empty.json()['message'].lower())
+        self.staff.refresh_from_db()
+        self.assertNotEqual(self.staff.bank_name, 'HDFC Bank')
+
+        # 2. Too short account number (<8 digits) must be rejected
+        res_short = self.client.post(
+            url,
+            data=json.dumps({
+                'bank_name': 'HDFC Bank',
+                'account_number': '12345',
+                'ifsc_code': 'HDFC0001234',
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_short.status_code, 400)
+        self.assertFalse(res_short.json()['success'])
+
+        # 3. Valid account number (8-20 digits) succeeds
+        res_ok = self.client.post(
+            url,
+            data=json.dumps({
+                'bank_name': 'HDFC Bank',
+                'account_number': '501002938471',
+                'ifsc_code': 'HDFC0001234',
+                'designation': 'Senior Sales',
+            }),
+            content_type='application/json'
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertTrue(res_ok.json()['success'])
+        self.staff.refresh_from_db()
+        self.assertEqual(self.staff.account_number, '501002938471')
+        self.assertEqual(self.staff.bank_name, 'HDFC Bank')
+
+    def test_permission_request_blocks_duplicate_and_overlapping_slots(self):
+        from unittest.mock import patch
+        from django.contrib.messages import get_messages
+
+        # Fix "now" to 10 Dec 2026 at 09:00 IST so 15-12-2026 is a valid future date in current month
+        tz = timezone.get_current_timezone()
+        fixed_now = timezone.make_aware(datetime.datetime(2026, 12, 10, 9, 0, 0), tz)
+
+        self.client.login(username="staff_user", password="testpassword")
+        url = reverse('attendance:permission_request')
+
+        with patch('attendance.views.timezone.localtime', return_value=fixed_now):
+            # 1. First permission for 15-12-2026 (10:00 - 11:00) succeeds
+            res1 = self.client.post(url, {
+                'date': '2026-12-15',
+                'start_time': '10:00',
+                'end_time': '11:00',
+                'reason': 'Doctor visit',
+            })
+            self.assertEqual(res1.status_code, 302)
+            self.assertEqual(PermissionRequest.objects.filter(user=self.staff).count(), 1)
+
+            # 2. Exact duplicate (15-12-2026, 10:00 - 11:00) must be blocked (quota stays at 1)
+            res_dup = self.client.post(url, {
+                'date': '2026-12-15',
+                'start_time': '10:00',
+                'end_time': '11:00',
+                'reason': 'Duplicate attempt',
+            })
+            self.assertEqual(res_dup.status_code, 302)
+            self.assertEqual(PermissionRequest.objects.filter(user=self.staff).count(), 1)
+            msgs_dup = [str(m) for m in get_messages(res_dup.wsgi_request)]
+            self.assertTrue(any('duplicate or overlapping' in m.lower() for m in msgs_dup))
+
+            # 3. Partial overlap (10:30 - 11:30) must also be blocked
+            res_ovl = self.client.post(url, {
+                'date': '2026-12-15',
+                'start_time': '10:30',
+                'end_time': '11:30',
+                'reason': 'Overlapping slot',
+            })
+            self.assertEqual(res_ovl.status_code, 302)
+            self.assertEqual(PermissionRequest.objects.filter(user=self.staff).count(), 1)
+
+            # 4. Adjacent non-overlapping slot (11:00 - 12:00) on same date is allowed
+            res_adj = self.client.post(url, {
+                'date': '2026-12-15',
+                'start_time': '11:00',
+                'end_time': '12:00',
+                'reason': 'Follow-up errand',
+            })
+            self.assertEqual(res_adj.status_code, 302)
+            self.assertEqual(PermissionRequest.objects.filter(user=self.staff).count(), 2)
+
+            # 5. If first permission is rejected, re-applying for 10:00 - 11:00 is allowed
+            first_perm = PermissionRequest.objects.filter(user=self.staff, start_time=datetime.time(10, 0)).first()
+            first_perm.status = 'rejected'
+            first_perm.save(update_fields=['status'])
+
+            res_reapply = self.client.post(url, {
+                'date': '2026-12-15',
+                'start_time': '10:00',
+                'end_time': '11:00',
+                'reason': 'Re-apply after rejection',
+            })
+            self.assertEqual(res_reapply.status_code, 302)
+            self.assertEqual(PermissionRequest.objects.filter(user=self.staff, status='pending').count(), 2)
+
+    def test_salary_advance_prorated_mid_month_joiner_and_blocks_unsettled_prior_advance(self):
+        from unittest.mock import patch
+        from django.contrib.messages import get_messages
+
+        # Fix today = 10 Dec 2026; employee joined on 25 Nov 2026 (6/30 eligible days in Nov -> Rs.6,000 max of Rs.30,000)
+        fixed_today = datetime.date(2026, 12, 10)
+        self.staff.date_of_joining = datetime.date(2026, 11, 25)
+        self.staff.save(update_fields=['date_of_joining'])
+
+        self.client.login(username="owner_user", password="testpassword")
+        create_url = reverse('attendance:salary_advance_create')
+
+        with patch('attendance.views.timezone.localdate', return_value=fixed_today):
+            # 1. Trying to take Rs.30,000 (or Rs.7,000) in Nov 2026 must be BLOCKED (prorated max is Rs.6,000)
+            res_over = self.client.post(create_url, {
+                'user_id': self.staff.id,
+                'month': 11,
+                'year': 2026,
+                'amount': '30000.00',
+                'date_given': '2026-11-26',
+                'payment_mode': 'cash',
+            })
+            self.assertEqual(res_over.status_code, 302)
+            self.assertEqual(SalaryAdvance.objects.filter(user=self.staff, month=11, year=2026).count(), 0)
+            msgs_over = [str(m) for m in get_messages(res_over.wsgi_request)]
+            self.assertTrue(any('prorated' in m.lower() and '6000.00' in m for m in msgs_over))
+
+            # 2. Taking Rs.5,000 within the prorated Rs.6,000 cap in Nov 2026 succeeds
+            res_ok = self.client.post(create_url, {
+                'user_id': self.staff.id,
+                'month': 11,
+                'year': 2026,
+                'amount': '5000.00',
+                'date_given': '2026-11-27',
+                'payment_mode': 'cash',
+            })
+            self.assertEqual(res_ok.status_code, 302)
+            self.assertEqual(SalaryAdvance.objects.filter(user=self.staff, month=11, year=2026, status='pending').count(), 1)
+
+            # 3. Switching to Dec 2026 while Nov 2026 advance is STILL unsettled (pending) must BLOCK new Dec advance
+            res_dec_blocked = self.client.post(create_url, {
+                'user_id': self.staff.id,
+                'month': 12,
+                'year': 2026,
+                'amount': '5000.00',
+                'date_given': '2026-12-10',
+                'payment_mode': 'cash',
+            })
+            self.assertEqual(res_dec_blocked.status_code, 302)
+            self.assertEqual(SalaryAdvance.objects.filter(user=self.staff, month=12, year=2026).count(), 0)
+            msgs_dec = [str(m) for m in get_messages(res_dec_blocked.wsgi_request)]
+            self.assertTrue(any('unsettled advance' in m.lower() and 'november 2026' in m.lower() for m in msgs_dec))
+
+            # 4. Once Nov 2026 payroll is marked PAID (auto-settling Nov advance), Dec 2026 advance succeeds!
+            nov_payroll = MonthlyPayroll.objects.create(
+                user=self.staff, month=11, year=2026,
+                base_salary=Decimal('30000.00'), deductions=Decimal('24000.00'),
+                net_salary=Decimal('6000.00'), status='draft'
+            )
+            self.client.get(reverse('attendance:mark_payroll_paid', args=[nov_payroll.id]))
+            self.assertEqual(SalaryAdvance.objects.filter(user=self.staff, month=11, year=2026, status='settled').count(), 1)
+
+            res_dec_ok = self.client.post(create_url, {
+                'user_id': self.staff.id,
+                'month': 12,
+                'year': 2026,
+                'amount': '5000.00',
+                'date_given': '2026-12-10',
+                'payment_mode': 'cash',
+            })
+            self.assertEqual(res_dec_ok.status_code, 302)
+            self.assertEqual(SalaryAdvance.objects.filter(user=self.staff, month=12, year=2026, status='pending').count(), 1)
+
+    def test_management_overview_search_by_full_name_first_last_username_id(self):
+        u1 = User.objects.create_user(
+            username='emp_aarav', password='testpassword',
+            first_name='Aarav', last_name='Reddy',
+            employee_id='AR9001', role='sales_staff', active_branch=self.branch
+        )
+        u2 = User.objects.create_user(
+            username='emp_aarav2', password='testpassword',
+            first_name='Aarav', last_name='Sharma',
+            employee_id='AR9002', role='sales_staff', active_branch=self.branch
+        )
+        u3 = User.objects.create_user(
+            username='emp_keerthi', password='testpassword',
+            first_name='vasa Keerthi', last_name='Glory',
+            employee_id='AR9003', role='sales_staff', active_branch=self.branch
+        )
+        self.client.login(username='owner_user', password='testpassword')
+        url = reverse('attendance:management_overview')
+
+        def search_ids(q):
+            res = self.client.get(url, {'q': q})
+            self.assertEqual(res.status_code, 200)
+            return [row['user'].id for row in res.context['staff_today_status']]
+
+        # Full name (first + last) must match ONLY Aarav Reddy, not Aarav Sharma
+        self.assertEqual(search_ids('Aarav Reddy'), [u1.id])
+        # Extra whitespace & reversed order
+        self.assertEqual(search_ids('  Aarav   Reddy  '), [u1.id])
+        self.assertEqual(search_ids('Reddy Aarav'), [u1.id])
+        # 3-word full name split across first_name & last_name
+        self.assertEqual(search_ids('vasa Keerthi Glory'), [u3.id])
+        self.assertEqual(search_ids('Keerthi Glory'), [u3.id])
+        # Single first name matches both Aaravs
+        self.assertEqual(set(search_ids('Aarav')), {u1.id, u2.id})
+        # Username with and without leading @, and employee_id
+        self.assertEqual(search_ids('emp_keerthi'), [u3.id])
+        self.assertEqual(search_ids('@emp_keerthi'), [u3.id])
+        self.assertEqual(search_ids('AR9002'), [u2.id])
+
+    def test_present_month_salary_only_and_past_history_only_when_selected(self):
+        from django.contrib.messages import get_messages
+
+        today = timezone.localdate()
+        prev_year = today.year if today.month > 1 else today.year - 1
+        prev_month = today.month - 1 if today.month > 1 else 12
+        old_year = today.year - 1
+        old_month = 3
+
+        self.owner.date_of_joining = datetime.date(old_year, 1, 1)
+        self.owner.save(update_fields=['date_of_joining'])
+        self.staff.date_of_joining = datetime.date(old_year, 1, 1)
+        self.staff.save(update_fields=['date_of_joining'])
+
+        # Seed one historical paid payslip for previous month (nothing for old_year/old_month)
+        MonthlyPayroll.objects.create(
+            user=self.owner, month=prev_month, year=prev_year,
+            base_salary=Decimal('50000.00'), deductions=Decimal('0.00'),
+            net_salary=Decimal('50000.00'), status='paid'
+        )
+        MonthlyPayroll.objects.create(
+            user=self.staff, month=prev_month, year=prev_year,
+            base_salary=Decimal('30000.00'), deductions=Decimal('0.00'),
+            net_salary=Decimal('30000.00'), status='paid'
+        )
+
+        self.client.login(username='owner_user', password='testpassword')
+
+        # 1. generate_payroll MUST reject past year and past month
+        res_past_yr = self.client.post(reverse('attendance:generate_payroll'), {
+            'month': old_month,
+            'year': old_year,
+        })
+        self.assertEqual(res_past_yr.status_code, 302)
+        self.assertFalse(MonthlyPayroll.objects.filter(month=old_month, year=old_year).exists())
+        msgs = [str(m) for m in get_messages(res_past_yr.wsgi_request)]
+        self.assertTrue(any('past period' in m.lower() for m in msgs))
+
+        res_prev_mo = self.client.post(reverse('attendance:generate_payroll'), {
+            'month': prev_month,
+            'year': prev_year,
+        })
+        self.assertEqual(res_prev_mo.status_code, 302)
+        msgs_prev = [str(m) for m in get_messages(res_prev_mo.wsgi_request)]
+        self.assertTrue(any('past period' in m.lower() for m in msgs_prev))
+
+        # 2. pay_slips_view defaults to PRESENT month only
+        res_ps_curr = self.client.get(reverse('attendance:pay_slips'))
+        self.assertEqual(res_ps_curr.status_code, 200)
+        self.assertEqual(res_ps_curr.context['selected_month'], today.month)
+        self.assertEqual(res_ps_curr.context['selected_year'], today.year)
+        self.assertTrue(res_ps_curr.context['is_current_month'])
+
+        # 3. Selecting a past year/month with NO saved history in pay_slips_view does NOT auto-create draft rows
+        res_ps_old = self.client.get(reverse('attendance:pay_slips'), {'month': old_month, 'year': old_year})
+        self.assertEqual(res_ps_old.status_code, 200)
+        self.assertEqual(len(res_ps_old.context['payrolls']), 0)
+        self.assertFalse(MonthlyPayroll.objects.filter(month=old_month, year=old_year).exists())
+
+        # 4. Selecting a past month WITH saved history shows that saved history
+        res_ps_prev = self.client.get(reverse('attendance:pay_slips'), {'month': prev_month, 'year': prev_year})
+        self.assertEqual(res_ps_prev.status_code, 200)
+        self.assertEqual(len(res_ps_prev.context['payrolls']), 2)
+        self.assertTrue(res_ps_prev.context['is_historical_period'])
+
+        # 5. my_summary defaults to PRESENT month salary ONLY (hides past months until explicitly selected)
+        res_ms_curr = self.client.get(reverse('attendance:my_summary'))
+        self.assertEqual(res_ms_curr.status_code, 200)
+        self.assertEqual([(p.year, p.month) for p in res_ms_curr.context['payslips']], [(today.year, today.month)])
+
+        # Selecting prev_month in my_summary shows ONLY prev_month saved payslip
+        res_ms_prev = self.client.get(reverse('attendance:my_summary'), {'month': prev_month, 'year': prev_year})
+        self.assertEqual(res_ms_prev.status_code, 200)
+        self.assertEqual([(p.year, p.month) for p in res_ms_prev.context['payslips']], [(prev_year, prev_month)])
+
+        # Selecting an old year/month with no saved slip in my_summary shows empty & does NOT auto-create a draft
+        res_ms_old = self.client.get(reverse('attendance:my_summary'), {'month': old_month, 'year': old_year})
+        self.assertEqual(res_ms_old.status_code, 200)
+        self.assertEqual(list(res_ms_old.context['payslips']), [])
+        self.assertFalse(MonthlyPayroll.objects.filter(user=self.owner, month=old_month, year=old_year).exists())
+
+        # 6. salary_advance_create rejects closed past year/month
+        res_adv_old = self.client.post(reverse('attendance:salary_advance_create'), {
+            'user_id': self.staff.id,
+            'month': old_month,
+            'year': old_year,
+            'amount': '1000.00',
+            'date_given': f'{old_year}-{old_month:02d}-10',
+            'payment_mode': 'cash',
+        })
+        self.assertEqual(res_adv_old.status_code, 302)
+        self.assertFalse(SalaryAdvance.objects.filter(user=self.staff, month=old_month, year=old_year).exists())
+
+
+
+
+
+

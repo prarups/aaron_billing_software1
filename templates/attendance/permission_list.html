@@ -307,8 +307,8 @@
 
                     <form method="post" action="{% url 'attendance:permission_request' %}" id="permission_form_el">
                         {% csrf_token %}
-                        <input type="hidden" name="start_time" id="hidden_start_time" required>
-                        <input type="hidden" name="end_time" id="hidden_end_time" required>
+                        <input type="hidden" name="start_time" id="hidden_start_time" value="{{ default_start_hhmm }}" required>
+                        <input type="hidden" name="end_time" id="hidden_end_time" value="{{ default_end_hhmm }}" required>
 
                         <div class="mb-3">
                             <label class="form-label text-muted fw-bold mb-1" style="font-size: 0.68rem; text-transform: uppercase;">
@@ -324,37 +324,37 @@
                             </label>
                             <div class="d-flex align-items-center gap-1.5">
                                 <select id="start_hour_sel" class="form-select sp-select text-center fw-bold" style="max-width: 72px;">
-                                    <option value="09" selected>09</option>
-                                    <option value="10">10</option>
-                                    <option value="11">11</option>
-                                    <option value="12">12</option>
-                                    <option value="01">01</option>
-                                    <option value="02">02</option>
-                                    <option value="03">03</option>
-                                    <option value="04">04</option>
-                                    <option value="05">05</option>
-                                    <option value="06">06</option>
-                                    <option value="07">07</option>
-                                    <option value="08">08</option>
+                                    <option value="09" {% if default_start_hour == "09" %}selected{% endif %}>09</option>
+                                    <option value="10" {% if default_start_hour == "10" %}selected{% endif %}>10</option>
+                                    <option value="11" {% if default_start_hour == "11" %}selected{% endif %}>11</option>
+                                    <option value="12" {% if default_start_hour == "12" %}selected{% endif %}>12</option>
+                                    <option value="01" {% if default_start_hour == "01" %}selected{% endif %}>01</option>
+                                    <option value="02" {% if default_start_hour == "02" %}selected{% endif %}>02</option>
+                                    <option value="03" {% if default_start_hour == "03" %}selected{% endif %}>03</option>
+                                    <option value="04" {% if default_start_hour == "04" %}selected{% endif %}>04</option>
+                                    <option value="05" {% if default_start_hour == "05" %}selected{% endif %}>05</option>
+                                    <option value="06" {% if default_start_hour == "06" %}selected{% endif %}>06</option>
+                                    <option value="07" {% if default_start_hour == "07" %}selected{% endif %}>07</option>
+                                    <option value="08" {% if default_start_hour == "08" %}selected{% endif %}>08</option>
                                 </select>
                                 <span class="fw-bold text-muted">:</span>
                                 <select id="start_min_sel" class="form-select sp-select text-center fw-bold" style="max-width: 72px;">
-                                    <option value="00" selected>00</option>
-                                    <option value="05">05</option>
-                                    <option value="10">10</option>
-                                    <option value="15">15</option>
-                                    <option value="20">20</option>
-                                    <option value="25">25</option>
-                                    <option value="30">30</option>
-                                    <option value="35">35</option>
-                                    <option value="40">40</option>
-                                    <option value="45">45</option>
-                                    <option value="50">50</option>
-                                    <option value="55">55</option>
+                                    <option value="00" {% if default_start_min == "00" %}selected{% endif %}>00</option>
+                                    <option value="05" {% if default_start_min == "05" %}selected{% endif %}>05</option>
+                                    <option value="10" {% if default_start_min == "10" %}selected{% endif %}>10</option>
+                                    <option value="15" {% if default_start_min == "15" %}selected{% endif %}>15</option>
+                                    <option value="20" {% if default_start_min == "20" %}selected{% endif %}>20</option>
+                                    <option value="25" {% if default_start_min == "25" %}selected{% endif %}>25</option>
+                                    <option value="30" {% if default_start_min == "30" %}selected{% endif %}>30</option>
+                                    <option value="35" {% if default_start_min == "35" %}selected{% endif %}>35</option>
+                                    <option value="40" {% if default_start_min == "40" %}selected{% endif %}>40</option>
+                                    <option value="45" {% if default_start_min == "45" %}selected{% endif %}>45</option>
+                                    <option value="50" {% if default_start_min == "50" %}selected{% endif %}>50</option>
+                                    <option value="55" {% if default_start_min == "55" %}selected{% endif %}>55</option>
                                 </select>
                                 <div class="btn-group ms-1" role="group">
-                                    <button type="button" id="start_am_btn" class="btn btn-sm btn-primary fw-bold px-2.5" style="font-size: 0.72rem;">AM</button>
-                                    <button type="button" id="start_pm_btn" class="btn btn-sm btn-outline-primary fw-bold px-2.5" style="font-size: 0.72rem;">PM</button>
+                                    <button type="button" id="start_am_btn" class="btn btn-sm {% if default_start_period == 'AM' %}btn-primary{% else %}btn-outline-primary{% endif %} fw-bold px-2.5" style="font-size: 0.72rem;">AM</button>
+                                    <button type="button" id="start_pm_btn" class="btn btn-sm {% if default_start_period == 'PM' %}btn-primary{% else %}btn-outline-primary{% endif %} fw-bold px-2.5" style="font-size: 0.72rem;">PM</button>
                                 </div>
                             </div>
                         </div>
@@ -383,37 +383,37 @@
                             <div id="endtime_mode_wrap" class="d-none">
                                 <div class="d-flex align-items-center gap-1.5">
                                     <select id="end_hour_sel" class="form-select sp-select text-center fw-bold" style="max-width: 72px;">
-                                        <option value="10" selected>10</option>
-                                        <option value="11">11</option>
-                                        <option value="12">12</option>
-                                        <option value="01">01</option>
-                                        <option value="02">02</option>
-                                        <option value="03">03</option>
-                                        <option value="04">04</option>
-                                        <option value="05">05</option>
-                                        <option value="06">06</option>
-                                        <option value="07">07</option>
-                                        <option value="08">08</option>
-                                        <option value="09">09</option>
+                                        <option value="10" {% if default_end_hour == "10" %}selected{% endif %}>10</option>
+                                        <option value="11" {% if default_end_hour == "11" %}selected{% endif %}>11</option>
+                                        <option value="12" {% if default_end_hour == "12" %}selected{% endif %}>12</option>
+                                        <option value="01" {% if default_end_hour == "01" %}selected{% endif %}>01</option>
+                                        <option value="02" {% if default_end_hour == "02" %}selected{% endif %}>02</option>
+                                        <option value="03" {% if default_end_hour == "03" %}selected{% endif %}>03</option>
+                                        <option value="04" {% if default_end_hour == "04" %}selected{% endif %}>04</option>
+                                        <option value="05" {% if default_end_hour == "05" %}selected{% endif %}>05</option>
+                                        <option value="06" {% if default_end_hour == "06" %}selected{% endif %}>06</option>
+                                        <option value="07" {% if default_end_hour == "07" %}selected{% endif %}>07</option>
+                                        <option value="08" {% if default_end_hour == "08" %}selected{% endif %}>08</option>
+                                        <option value="09" {% if default_end_hour == "09" %}selected{% endif %}>09</option>
                                     </select>
                                     <span class="fw-bold text-muted">:</span>
                                     <select id="end_min_sel" class="form-select sp-select text-center fw-bold" style="max-width: 72px;">
-                                        <option value="00" selected>00</option>
-                                        <option value="05">05</option>
-                                        <option value="10">10</option>
-                                        <option value="15">15</option>
-                                        <option value="20">20</option>
-                                        <option value="25">25</option>
-                                        <option value="30">30</option>
-                                        <option value="35">35</option>
-                                        <option value="40">40</option>
-                                        <option value="45">45</option>
-                                        <option value="50">50</option>
-                                        <option value="55">55</option>
+                                        <option value="00" {% if default_end_min == "00" %}selected{% endif %}>00</option>
+                                        <option value="05" {% if default_end_min == "05" %}selected{% endif %}>05</option>
+                                        <option value="10" {% if default_end_min == "10" %}selected{% endif %}>10</option>
+                                        <option value="15" {% if default_end_min == "15" %}selected{% endif %}>15</option>
+                                        <option value="20" {% if default_end_min == "20" %}selected{% endif %}>20</option>
+                                        <option value="25" {% if default_end_min == "25" %}selected{% endif %}>25</option>
+                                        <option value="30" {% if default_end_min == "30" %}selected{% endif %}>30</option>
+                                        <option value="35" {% if default_end_min == "35" %}selected{% endif %}>35</option>
+                                        <option value="40" {% if default_end_min == "40" %}selected{% endif %}>40</option>
+                                        <option value="45" {% if default_end_min == "45" %}selected{% endif %}>45</option>
+                                        <option value="50" {% if default_end_min == "50" %}selected{% endif %}>50</option>
+                                        <option value="55" {% if default_end_min == "55" %}selected{% endif %}>55</option>
                                     </select>
                                     <div class="btn-group ms-1" role="group">
-                                        <button type="button" id="end_am_btn" class="btn btn-sm btn-primary fw-bold px-2.5" style="font-size: 0.72rem;">AM</button>
-                                        <button type="button" id="end_pm_btn" class="btn btn-sm btn-outline-primary fw-bold px-2.5" style="font-size: 0.72rem;">PM</button>
+                                        <button type="button" id="end_am_btn" class="btn btn-sm {% if default_end_period == 'AM' %}btn-primary{% else %}btn-outline-primary{% endif %} fw-bold px-2.5" style="font-size: 0.72rem;">AM</button>
+                                        <button type="button" id="end_pm_btn" class="btn btn-sm {% if default_end_period == 'PM' %}btn-primary{% else %}btn-outline-primary{% endif %} fw-bold px-2.5" style="font-size: 0.72rem;">PM</button>
                                     </div>
                                 </div>
                             </div>
@@ -423,9 +423,13 @@
                         <div id="perm_summary_card" class="p-2.5 rounded-3 mb-3 border bg-success bg-opacity-10 border-success border-opacity-25 text-success" style="font-size: 0.76rem;">
                             <div class="d-flex align-items-center justify-content-between">
                                 <span class="fw-bold text-dark"><i class="bi bi-clock-history me-1 text-primary"></i> Range:</span>
-                                <span id="perm_range_text" class="fw-bold text-primary">09:00 AM ➔ 10:00 AM</span>
+                                <span id="perm_range_text" class="fw-bold text-primary">{{ default_start_hour }}:{{ default_start_min }} {{ default_start_period }} ➔ {{ default_end_hour }}:{{ default_end_min }} {{ default_end_period }}</span>
                             </div>
                             <div id="perm_dur_text" class="fw-semibold text-muted text-xxs mt-0.5">Duration: 1 Hour (Within limit)</div>
+                        </div>
+
+                        <div id="perm_validation_alert" class="alert alert-danger py-2 px-3 rounded-3 mb-3 small fw-bold d-none" role="alert" style="font-size: 0.78rem;">
+                            <i class="bi bi-exclamation-octagon-fill me-1"></i><span id="perm_validation_msg"></span>
                         </div>
 
                         <div class="mb-3">
@@ -433,7 +437,7 @@
                             <textarea name="reason" rows="2" class="form-control sp-input" placeholder="Brief reason for request..." required></textarea>
                         </div>
 
-                        <button type="submit" class="btn sp-btn-submit w-100">
+                        <button type="submit" id="perm_submit_btn" class="btn sp-btn-submit w-100">
                             <i class="bi bi-send-fill me-1"></i> Submit Permission Request
                         </button>
                     </form>
@@ -613,15 +617,36 @@
         const hiddenStartInput = document.getElementById('hidden_start_time');
         const hiddenEndInput = document.getElementById('hidden_end_time');
 
-        // Summary Elements
+        // Summary & Validation Elements
         const summaryCard = document.getElementById('perm_summary_card');
         const summaryRange = document.getElementById('perm_range_text');
         const summaryDur = document.getElementById('perm_dur_text');
+        const validationAlert = document.getElementById('perm_validation_alert');
+        const validationMsg = document.getElementById('perm_validation_msg');
+        const submitBtnEl = document.getElementById('perm_submit_btn');
 
-        let startPeriod = 'AM';
-        let endPeriod = 'AM';
+        let startPeriod = '{{ default_start_period|default:"AM" }}';
+        let endPeriod = '{{ default_end_period|default:"AM" }}';
         let isCustomEndTime = false;
         let isFormValid = true;
+
+        function setValidationState(valid, errorMessage) {
+            isFormValid = valid;
+            if (validationAlert && validationMsg) {
+                if (valid) {
+                    validationAlert.classList.add('d-none');
+                    validationMsg.textContent = '';
+                } else {
+                    validationMsg.textContent = errorMessage;
+                    validationAlert.classList.remove('d-none');
+                }
+            }
+            if (submitBtnEl) {
+                submitBtnEl.disabled = !valid;
+                submitBtnEl.style.opacity = valid ? '1' : '0.6';
+                submitBtnEl.style.cursor = valid ? 'pointer' : 'not-allowed';
+            }
+        }
 
         function setStartPeriodUI(period) {
             startPeriod = period;
@@ -787,6 +812,15 @@
                 // Duration Mode
                 const durMins = parseInt(durationMinsSel.value, 10);
                 diffMins = durMins;
+                if (startObj.totalMins + durMins >= 24 * 60) {
+                    summaryRange.textContent = `${displayStart} ➔ Next Day`;
+                    summaryCard.className = 'p-2.5 rounded-3 mb-3 border bg-danger bg-opacity-10 border-danger border-opacity-25 text-danger';
+                    summaryRange.className = 'fw-bold text-danger';
+                    summaryDur.className = 'fw-bold text-danger text-xxs mt-0.5';
+                    summaryDur.innerHTML = '<i class="bi bi-exclamation-octagon-fill me-1"></i>Permission must end within the same day.';
+                    setValidationState(false, 'Permission must end within the same day (before 12:00 AM).');
+                    return;
+                }
                 endObj = formatMinutesTo12h(startObj.totalMins + durMins);
                 displayEnd = endObj.display;
                 hiddenEndInput.value = endObj.hhmm;
@@ -808,18 +842,22 @@
             const currentTotalMins = now.getHours() * 60 + now.getMinutes();
 
             if (selectedDate && (selectedDate < todayIso || (selectedDate === todayIso && startObj.totalMins < currentTotalMins))) {
-                isFormValid = false;
+                const passedMsg = 'Time is already passed. Please select from the present and future time only.';
                 summaryCard.className = 'p-2.5 rounded-3 mb-3 border bg-danger bg-opacity-10 border-danger border-opacity-25 text-danger';
                 summaryRange.className = 'fw-bold text-danger';
-                summaryDur.innerHTML = '<i class="bi bi-exclamation-octagon-fill me-1"></i>The time is already passed. Need to select from the present and future time only.';
+                summaryDur.className = 'fw-bold text-danger text-xxs mt-0.5';
+                summaryDur.innerHTML = `<i class="bi bi-exclamation-octagon-fill me-1"></i>${passedMsg}`;
+                setValidationState(false, passedMsg);
                 return;
             }
 
             if (diffMins <= 0) {
-                isFormValid = false;
+                const endErr = 'End time must be after start time.';
                 summaryCard.className = 'p-2.5 rounded-3 mb-3 border bg-danger bg-opacity-10 border-danger border-opacity-25 text-danger';
                 summaryRange.className = 'fw-bold text-danger';
-                summaryDur.innerHTML = '<i class="bi bi-exclamation-octagon-fill me-1"></i>Invalid: End time must be after start time.';
+                summaryDur.className = 'fw-bold text-danger text-xxs mt-0.5';
+                summaryDur.innerHTML = `<i class="bi bi-exclamation-octagon-fill me-1"></i>Invalid: ${endErr}`;
+                setValidationState(false, endErr);
                 return;
             }
 
@@ -832,15 +870,18 @@
             const diffHours = diffMins / 60.0;
 
             if (diffHours > maxAllowedHours) {
-                isFormValid = false;
+                const limitErr = `Duration (${durStr.trim()}) exceeds max limit of {{ global_policy.formatted_max_hours }}.`;
                 summaryCard.className = 'p-2.5 rounded-3 mb-3 border bg-danger bg-opacity-10 border-danger border-opacity-25 text-danger';
                 summaryRange.className = 'fw-bold text-danger';
+                summaryDur.className = 'fw-bold text-danger text-xxs mt-0.5';
                 summaryDur.innerHTML = `Duration: <strong>${durStr}</strong> <span class="ms-1"><i class="bi bi-exclamation-triangle-fill me-0.5"></i>Exceeds max limit of {{ global_policy.formatted_max_hours }}.</span>`;
+                setValidationState(false, limitErr);
             } else {
-                isFormValid = true;
                 summaryCard.className = 'p-2.5 rounded-3 mb-3 border bg-success bg-opacity-10 border-success border-opacity-25 text-success';
                 summaryRange.className = 'fw-bold text-primary';
+                summaryDur.className = 'fw-semibold text-muted text-xxs mt-0.5';
                 summaryDur.innerHTML = `Duration: <strong>${durStr}</strong> <span class="ms-1 text-success fw-bold"><i class="bi bi-check-circle-fill me-0.5"></i>(Within limit)</span>`;
+                setValidationState(true, '');
             }
         }
 
@@ -849,9 +890,14 @@
                 calculateAndUpdate();
                 if (!isFormValid) {
                     e.preventDefault();
-                    if (summaryCard) {
-                        summaryCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    if (validationAlert) {
+                        validationAlert.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     }
+                    return;
+                }
+                if (submitBtnEl) {
+                    submitBtnEl.disabled = true;
+                    submitBtnEl.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Submitting...';
                 }
             });
         }
@@ -859,6 +905,8 @@
         // Auto-select current time & AM/PM, then calculate on Page Load
         initAutoCurrentTime();
         calculateAndUpdate();
+        // Keep passed-time validation live as minutes tick while the page stays open
+        setInterval(calculateAndUpdate, 30000);
 
         // Instant AJAX Approval / Rejection
         document.addEventListener('click', function(e) {

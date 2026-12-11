@@ -192,6 +192,9 @@ class AttendanceAuditLog(models.Model):
         ordering = ['-timestamp']
         verbose_name = 'Attendance Audit Log'
         verbose_name_plural = 'Attendance Audit Logs'
+        indexes = [
+            models.Index(fields=['-timestamp']),
+        ]
 
     def __str__(self):
         return f"{self.attendance.user.username} - {self.attendance.date} edited by {self.edited_by.username if self.edited_by else 'System'}"
@@ -372,6 +375,7 @@ class MonthlyPayroll(models.Model):
         ordering = ['-year', '-month']
         indexes = [
             models.Index(fields=['month', 'year', 'status']),
+            models.Index(fields=['year', 'month', 'status', 'user']),
         ]
 
     @property

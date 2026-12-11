@@ -47,6 +47,7 @@ def _get_bill_items_data(bill, max_items=None):
     combo_groups = list(
         ComboGroup.objects.filter(cg_filter).prefetch_related('products', 'tiers').distinct()
     )
+    combo_groups_by_id = {cg.id: cg for cg in combo_groups}
 
     combo_map_by_id = {}
     combo_map_by_barcode = {}
@@ -87,7 +88,7 @@ def _get_bill_items_data(bill, max_items=None):
         if b_item.product.barcode:
             billed_unit_price_by_barcode[b_item.product.barcode] = int(b_item.unit_price)
 
-        cg = b_item.combo_group or combo_map_by_id.get(b_item.product_id) or combo_map_by_barcode.get(b_item.product.barcode)
+        cg = combo_groups_by_id.get(b_item.combo_group_id) or combo_map_by_id.get(b_item.product_id) or combo_map_by_barcode.get(b_item.product.barcode)
         if cg:
             combo_total_qty[cg.id] = combo_total_qty.get(cg.id, 0) + b_item.quantity
             combo_billed_subtotals[cg.id] = combo_billed_subtotals.get(cg.id, 0.0) + float(b_item.subtotal)
@@ -105,7 +106,7 @@ def _get_bill_items_data(bill, max_items=None):
         returned_qty = returned_qty_map.get(item.id, 0)
         remaining_qty = max(0, item.quantity - returned_qty)
         
-        cg = item.combo_group or combo_map_by_id.get(item.product_id) or combo_map_by_barcode.get(item.product.barcode)
+        cg = combo_groups_by_id.get(item.combo_group_id) or combo_map_by_id.get(item.product_id) or combo_map_by_barcode.get(item.product.barcode)
         is_combo = False
         combo_name = ""
         combo_eligible_product_ids = []
@@ -184,6 +185,9 @@ def _get_bill_items_data(bill, max_items=None):
                     "stock": stock
                 }]
         
+        item_branch_reg = barcode_registry_map.get(item.product.barcode) if item.product.barcode else None
+        item_current_stock = item_branch_reg.stock_quantity if item_branch_reg else prod_id_stock_map.get(item.product.id, 0)
+
         bill_items.append({
             "id": item.id,
             "product_id": item.product.id,
@@ -194,6 +198,7 @@ def _get_bill_items_data(bill, max_items=None):
             "remaining_quantity": remaining_qty,
             "unit_price": int(item.unit_price),
             "mrp": int(item.product.price),
+            "current_stock": item_current_stock,
             "is_combo": is_combo,
             "combo_name": combo_name,
             "combo_eligible_product_ids": combo_eligible_product_ids,
@@ -208,39 +213,52 @@ def _get_bill_items_data(bill, max_items=None):
 def _get_branch_products_data(branch_id, limit=500):
     if not branch_id:
         return []
-    registries = ProductRegistry.objects.filter(
+    rows = ProductRegistry.objects.filter(
         branch_id=branch_id
-    ).select_related('product')[:limit]
-    
-    products = []
-    for reg in registries:
-        p = reg.product
-        products.append({
-            "id": p.id,
-            "name": p.name,
-            "barcode": p.barcode or "",
-            "price": int(p.price),
-            "stock": reg.stock_quantity
-        })
-    return products
+    ).values_list(
+        'product_id', 'product__name', 'product__barcode', 'product__price', 'stock_quantity'
+    )[:limit]
+    return [
+        {
+            "id": pid,
+            "name": name,
+            "barcode": barcode or "",
+            "price": int(price) if price is not None else 0,
+            "stock": stock,
+        }
+        for pid, name, barcode, price, stock in rows
+    ]
+
+
+def _lookup_accessible_bill(invoice_id, user):
+    if not invoice_id:
+        return None
+    invoice_id_str = str(invoice_id).strip()
+    if not invoice_id_str:
+        return None
+    bill = Bill.objects.select_related('branch').filter(invoice_number__iexact=invoice_id_str).first()
+    if not bill and invoice_id_str.isdigit():
+        bill = Bill.objects.select_related('branch').filter(id=int(invoice_id_str)).first()
+    if bill and not user.is_superuser and bill.branch_id != user.active_branch_id:
+        return None
+    return bill
 
 
 @login_required
 @never_cache
 def return_create_view(request):
     """Handle product return creation.
-    GET: display form with optional pre‑filled invoice ID and bill items.
+    GET: display form with optional pre-filled invoice ID and bill items.
     POST: validate form, process returns, and redirect on success.
     """
-    from .return_models import ReturnRequest
-    from django.db.models import Sum
+    import json
 
     bill = None
-
-    # ---------- POST handling ----------
     return_confirmed = False
     redirect_url = ""
     success_message = ""
+    invoice_id = request.GET.get("invoice_id") or request.POST.get("invoice_id")
+
     if request.method == "POST":
         form = ReturnCreateForm(request.POST, user=request.user)
         if form.is_valid():
@@ -252,57 +270,33 @@ def return_create_view(request):
             redirect_url = reverse(redirect_url_name)
         else:
             messages.error(request, "Please correct the errors below.")
+            bill = _lookup_accessible_bill(invoice_id, request.user)
     else:
-        # ---------- GET handling ----------
         initial = {}
-        invoice_id = request.GET.get("invoice_id")
         if invoice_id:
-            try:
-                invoice_id_str = str(invoice_id).strip()
-                bill = Bill.objects.filter(invoice_number__iexact=invoice_id_str).first()
-                if not bill and invoice_id_str.isdigit():
-                    bill = Bill.objects.get(id=int(invoice_id_str))
-                if bill and not request.user.is_superuser and bill.branch != request.user.active_branch:
-                    bill = None
-                if bill:
-                    initial["invoice_id"] = bill.invoice_number or str(bill.id)
-                else:
-                    initial["invoice_id"] = invoice_id
-            except Bill.DoesNotExist:
+            bill = _lookup_accessible_bill(invoice_id, request.user)
+            if bill:
+                initial["invoice_id"] = bill.invoice_number or str(bill.id)
+            else:
                 initial["invoice_id"] = invoice_id
         form = ReturnCreateForm(initial=initial, user=request.user)
 
-    # ---------- Prepare bill items JSON for the template ----------
-    import json
+    # Prepare JSON payloads (skip heavy product/bill lookups when POST already succeeded and is redirecting)
     bill_items_json = "[]"
-    invoice_id = request.GET.get("invoice_id") or request.POST.get("invoice_id")
-    if invoice_id:
-        try:
-            invoice_id_str = str(invoice_id).strip()
-            bill = Bill.objects.filter(invoice_number__iexact=invoice_id_str).first()
-            if not bill and invoice_id_str.isdigit():
-                bill = Bill.objects.get(id=int(invoice_id_str))
-            
-            if bill and not request.user.is_superuser and bill.branch != request.user.active_branch:
-                bill = None
-            
-            if bill:
-                bill_items, too_many_items = _get_bill_items_data(bill, max_items=200)
-                bill_items_json = json.dumps(bill_items)
-                request.session['too_many_items'] = too_many_items
-            else:
-                bill_items_json = "[]"
-        except (Bill.DoesNotExist, ValueError):
-            pass
-
+    all_products_json = "[]"
     target_branch_id = ""
-    if bill:
-        target_branch_id = bill.branch.id
-    elif request.user.is_authenticated and request.user.active_branch:
-        target_branch_id = request.user.active_branch.id
+    if not return_confirmed:
+        if bill:
+            bill_items, too_many_items = _get_bill_items_data(bill, max_items=200)
+            bill_items_json = json.dumps(bill_items)
+            if request.session.get('too_many_items') != too_many_items:
+                request.session['too_many_items'] = too_many_items
+            target_branch_id = bill.branch_id
+        elif request.user.is_authenticated and request.user.active_branch_id:
+            target_branch_id = request.user.active_branch_id
 
-    branch_products = _get_branch_products_data(target_branch_id)
-    all_products_json = json.dumps(branch_products)
+        if target_branch_id:
+            all_products_json = json.dumps(_get_branch_products_data(target_branch_id))
 
     selected_bill_item = form.data.get("bill_item") if form.is_bound else ""
     selected_quantity = form.data.get("quantity") if form.is_bound else 1

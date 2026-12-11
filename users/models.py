@@ -172,6 +172,11 @@ class User(AbstractUser):
     grace_period_minutes = models.IntegerField(default=15, help_text="Grace period in minutes before marked Late")
     last_activity = models.DateTimeField(null=True, blank=True, db_index=True)
 
+    class Meta(AbstractUser.Meta):
+        indexes = [
+            models.Index(fields=['is_active', 'employee_id', 'username']),
+        ]
+
 
     @property
     def is_online(self):
@@ -256,6 +261,21 @@ class User(AbstractUser):
             return Branch.objects.filter(id=self.active_branch.id)
 
         return Branch.objects.none()
+
+    @property
+    def accessible_branches_list(self):
+        """Per-request cached list of accessible branches for templates (avoids duplicate core_branch queries)."""
+        cached = getattr(self, '_accessible_branches_list_cache', None)
+        if cached is None:
+            cached = list(self.get_accessible_branches())
+            self._accessible_branches_list_cache = cached
+        # Also populate active_branch FK cache from already-fetched list to avoid an extra SELECT core_branch WHERE id=...
+        if self.active_branch_id and 'active_branch' not in self._state.fields_cache:
+            for b in cached:
+                if b.id == self.active_branch_id:
+                    self._state.fields_cache['active_branch'] = b
+                    break
+        return cached
 
     def save(self, *args, **kwargs):
         if not self.employee_id:

@@ -267,10 +267,15 @@
 
             <!-- Pay slips -->
             <div class="card border-0 shadow-sm bg-white rounded-3">
-                <div class="card-header bg-white border-bottom py-2.5 px-3">
+                <div class="card-header bg-white border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between">
                     <h6 class="fw-bold text-primary mb-0 d-flex align-items-center gap-1.5" style="font-size: 0.85rem;">
-                        <i class="bi bi-wallet2"></i> Generated Pay Slips
+                        <i class="bi bi-wallet2"></i> Pay Slip ({{ selected_month_name }} {{ selected_year }})
                     </h6>
+                    {% if is_current_month %}
+                        <span class="badge bg-success-subtle text-success rounded-pill px-2 py-0.5" style="font-size: 0.62rem;">Present Month</span>
+                    {% else %}
+                        <span class="badge bg-secondary-subtle text-secondary rounded-pill px-2 py-0.5" style="font-size: 0.62rem;">Selected Period</span>
+                    {% endif %}
                 </div>
                 <div class="card-body p-2.5">
                     <div class="list-group list-group-flush" style="font-size: 0.75rem;">
@@ -286,7 +291,7 @@
                                 </button>
                             </div>
                         {% empty %}
-                            <p class="text-muted mb-0 py-2 text-center" style="font-size: 0.75rem;">No pay slips found.</p>
+                            <p class="text-muted mb-0 py-2 text-center" style="font-size: 0.75rem;">No pay slip recorded for {{ selected_month_name }} {{ selected_year }}.</p>
                         {% endfor %}
                     </div>
                 </div>

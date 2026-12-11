@@ -17,6 +17,7 @@ urlpatterns = [
     path('permissions/update-policy/', views.update_global_permission_policy, name='update_global_policy'),
     
     path('reports/', views.attendance_reports, name='reports'),
+    path('staff-search/', views.attendance_staff_search, name='staff_search'),
     path('my-summary/', views.my_summary_view, name='my_summary'),
     path('my-week-offs/', views.select_my_week_offs, name='my_week_offs'),
     path('management/', views.management_overview_view, name='management'),
@@ -24,6 +25,7 @@ urlpatterns = [
     
     path('salaries/', views.salary_list, name='payroll_list'),
     path('advances/', views.salary_advance_list, name='salary_advance_list'),
+    path('advances/staff-search/', views.salary_advance_staff_search, name='salary_advance_staff_search'),
     path('advances/add/', views.salary_advance_create, name='salary_advance_create'),
     path('advances/delete/<int:pk>/', views.salary_advance_delete, name='salary_advance_delete'),
     path('pay-slips/', views.pay_slips_view, name='pay_slips'),

@@ -130,12 +130,14 @@ class StaffForm(forms.ModelForm):
         # Password is optional for new accounts; if not provided, a temporary password will be generated later.
         return password
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, custom_roles=None, **kwargs):
         super().__init__(*args, **kwargs)
         built_in = [('owner', 'Admin'), ('regional_manager', 'Regional Manager'), ('general_manager', 'General Manager'), ('manager', 'Manager'), ('assistant_manager', 'Assistant Manager'), ('sales_staff', 'Sales Staff')]
         try:
-            from users.models import CustomRole
-            custom = [(crole.code, crole.name) for crole in CustomRole.objects.all()]
+            if custom_roles is None:
+                from users.models import CustomRole
+                custom_roles = CustomRole.objects.all()
+            custom = [(crole.code, crole.name) for crole in custom_roles]
         except Exception:
             custom = []
         self.fields['role'].choices = built_in + custom

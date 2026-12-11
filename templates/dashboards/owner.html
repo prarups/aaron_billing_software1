@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load l10n %}
 
 {% block title %}Admin Dashboard - Aaron Billing{% endblock %}
 
@@ -131,6 +132,7 @@
 {% endblock %}
 
 {% block content %}
+{% localize off %}
 <div class="container-fluid p-0 animate-fade-in">
     <!-- Date Filters and Export -->
     <div class="glass-card p-3 mb-3 border-0 bg-opacity-75 shadow-sm">
@@ -254,7 +256,7 @@
                                         <span data-live-branch-sales="{{ branch.id }}">₹{{ branch.today_sales|default:"0" }}</span>
                                     </div>
                                     <div class="text-muted text-xxs mt-0.5">
-                                        Cash: ₹{{ branch.today_cash|default:"0"|floatformat:0 }} | Online: ₹{{ branch.today_online|default:"0"|floatformat:0 }}
+                                        Cash: ₹{{ branch.today_cash }} | Online: ₹{{ branch.today_online }}
                                     </div>
                                 </td>
                                 <td class="text-center">
@@ -304,7 +306,7 @@
                             <div class="text-end">
                                 <span class="fw-bold text-dark text-xs d-block">₹{{ branch.today_sales|default:"0" }}</span>
                                 <div class="text-muted text-xxs">
-                                    Cash: ₹{{ branch.today_cash|default:"0"|floatformat:0 }} | Online: ₹{{ branch.today_online|default:"0"|floatformat:0 }}
+                                    Cash: ₹{{ branch.today_cash }} | Online: ₹{{ branch.today_online }}
                                 </div>
                             </div>
                         </div>
@@ -383,6 +385,7 @@
         </div>
     </div>
 </div>
+{% endlocalize %}
 {% endblock %}
 
 {% block extra_js %}
