@@ -4,56 +4,57 @@
 
 {% block content %}
 <div class="mb-4 animate-fade-in">
-    <h4 class="fw-bold">{{ user.role_display }} Dashboard: 
+    <h4 class="fw-bold d-flex flex-wrap align-items-center gap-2">
+        <span>{{ user.role_display }} Dashboard:</span>
         <span class="bg-vibrant px-3 py-1 rounded-pill-sm small">
             <i class="bi bi-shop me-1"></i>{% if current_branch_name %}{{ current_branch_name }}{% elif current_branch_display %}{{ current_branch_display }}{% elif user.active_branch %}{{ user.active_branch.name }}{% else %}All Accessible Branches{% endif %}
         </span> 
-        <button class="btn btn-primary btn-sm rounded-pill ms-2" onclick="location.reload();">
+        <button class="btn btn-primary btn-sm rounded-pill" onclick="location.reload();">
             <i class="bi bi-arrow-clockwise me-1"></i>Refresh
         </button>
     </h4>
 </div>
 <!-- Stats cards -->
-<div class="row g-4 mb-4 animate-fade-in">
+<div class="row g-3 mb-4 animate-fade-in">
     <!-- Branch Sales (Today) -->
-    <div class="col-md-4">
-        <div class="glass-card p-4 h-100 bg-vibrant stats-card">
+    <div class="col-12 col-sm-6 col-lg-4">
+        <div class="glass-card p-3 p-md-4 h-100 bg-vibrant stats-card">
             <div class="d-flex justify-content-between align-items-center mb-2">
                 <h6 class="text-white-50 small mb-0">Branch Sales (Today)</h6>
             </div>
-            <div class="d-flex justify-content-between align-items-center">
+            <div class="d-flex justify-content-between align-items-center gap-2">
                 <h2 class="mb-0 fw-bold" data-live-stat="total-sales">₹{{ branch_sales_today|default:"0"|floatformat:0 }}</h2>
                 <i class="bi bi-currency-rupee fs-1 text-white-50"></i>
             </div>
-            <div class="border-top border-white-10 mt-3 pt-2 d-flex justify-content-between text-white-50 small" style="font-size: 0.8rem;">
+            <div class="border-top border-white-10 mt-3 pt-2 d-flex flex-wrap justify-content-between gap-1 text-white-50 small" style="font-size: 0.8rem;">
                 <span>Cash: <strong data-live-stat="cash-sales">₹{{ branch_cash_today|default:"0"|floatformat:0 }}</strong></span>
                 <span>Online: <strong data-live-stat="online-sales">₹{{ branch_online_today|default:"0"|floatformat:0 }}</strong></span>
             </div>
         </div>
     </div>
     <!-- Products Registered -->
-    <div class="col-md-4">
-        <div class="glass-card p-4 h-100">
-            <div class="d-flex justify-content-between align-items-center">
+    <div class="col-12 col-sm-6 col-lg-4">
+        <div class="glass-card p-3 p-md-4 h-100">
+            <div class="d-flex justify-content-between align-items-center gap-2">
                 <div>
                     <h6 class="text-muted small mb-1">Products Registered</h6>
                     <h2 class="mb-0 fw-bold">{{ product_count }}</h2>
                 </div>
-                <div class="bg-success bg-opacity-10 p-3 rounded-circle">
+                <div class="bg-success bg-opacity-10 p-3 rounded-circle flex-shrink-0">
                     <i class="bi bi-box-seam text-success fs-3"></i>
                 </div>
             </div>
         </div>
     </div>
     <!-- Active Staff -->
-    <div class="col-md-4">
-        <div class="glass-card p-4 h-100">
-            <div class="d-flex justify-content-between align-items-center">
+    <div class="col-12 col-sm-6 col-lg-4">
+        <div class="glass-card p-3 p-md-4 h-100">
+            <div class="d-flex justify-content-between align-items-center gap-2">
                 <div>
                     <h6 class="text-muted small mb-1">Active Staff</h6>
                     <h2 class="mb-0 fw-bold">{{ staff_count }}</h2>
                 </div>
-                <div class="bg-warning bg-opacity-10 p-3 rounded-circle">
+                <div class="bg-warning bg-opacity-10 p-3 rounded-circle flex-shrink-0">
                     <i class="bi bi-people text-warning fs-3"></i>
                 </div>
             </div>
@@ -74,7 +75,15 @@
             
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <div>
-                    <h6 class="text-muted small mb-1 text-uppercase fw-bold"><i class="bi bi-target me-1.5 text-primary"></i>Monthly Branch Goal</h6>
+                    <h6 class="text-muted small mb-1 text-uppercase fw-bold">
+                        <i class="bi bi-bullseye me-1.5 text-primary"></i>Branch Sales Goal
+                        {% if branch_goal_period %}
+                            <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill ms-1.5 px-2 py-0.5 fw-semibold text-capitalize" style="font-size: 0.68rem;">{{ branch_goal_period }}</span>
+                        {% endif %}
+                        {% if branch_goal_is_upcoming %}
+                            <span class="badge bg-info bg-opacity-10 text-info rounded-pill ms-1 px-2 py-0.5 fw-semibold text-capitalize" style="font-size: 0.66rem;">Upcoming</span>
+                        {% endif %}
+                    </h6>
                     <h5 class="fw-bold mb-0 text-dark">
                         {% if branch_goal_percent >= 100 %}
                             Goal Achieved! 🎉
@@ -96,7 +105,7 @@
             </div>
             
             <div class="d-flex justify-content-between align-items-center text-xxs text-muted fw-semibold">
-                <span>Month-to-Date: <strong>₹{{ branch_goal_sales }}</strong></span>
+                <span>Period Sales: <strong>₹{{ branch_goal_sales }}</strong></span>
                 <span>Target: <strong>₹{{ branch_goal_target }}</strong></span>
             </div>
         </div>

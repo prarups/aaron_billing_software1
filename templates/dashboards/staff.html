@@ -9,10 +9,12 @@
             <h3 class="mb-1 fw-bold">Welcome, {{ user.username }}</h3>
             <p class="text-white-50 small mb-4"><i class="bi bi-shop me-1"></i>{% if user.active_branch %}{{ user.active_branch.name }} ({{ user.active_branch.code }}){% else %}No Branch Assigned{% endif %}</p>
             <div class="d-grid gap-3">
+                {% if user.can_access_pos %}
                 <a href="{% url 'pos_index' %}" class="btn btn-light btn-lg rounded-pill fw-bold text-primary shadow py-3">
                     <i class="bi bi-plus-circle me-2"></i>Create New Bill
                 </a>
-                <div class="d-flex justify-content-center gap-2">
+                {% endif %}
+                <div class="d-flex flex-wrap justify-content-center gap-2">
                     <a href="{% url 'staff_activity' %}" class="btn btn-outline-light btn-sm rounded-pill opacity-75">
                        <i class="bi bi-graph-up me-1"></i> View My Activity
                     </a>
@@ -35,9 +37,17 @@
                 </div>
             {% endif %}
             
-            <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                 <div>
-                    <h6 class="text-muted small mb-1 text-uppercase fw-bold"><i class="bi bi-target me-1.5 text-primary"></i>Monthly Branch Goal</h6>
+                    <h6 class="text-muted small mb-1 text-uppercase fw-bold">
+                        <i class="bi bi-bullseye me-1.5 text-primary"></i>Branch Sales Goal
+                        {% if branch_goal_period %}
+                            <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill ms-1.5 px-2 py-0.5 fw-semibold text-capitalize" style="font-size: 0.68rem;">{{ branch_goal_period }}</span>
+                        {% endif %}
+                        {% if branch_goal_is_upcoming %}
+                            <span class="badge bg-info bg-opacity-10 text-info rounded-pill ms-1 px-2 py-0.5 fw-semibold text-capitalize" style="font-size: 0.66rem;">Upcoming</span>
+                        {% endif %}
+                    </h6>
                     <h5 class="fw-bold mb-0 text-dark">
                         {% if branch_goal_percent >= 100 %}
                             Goal Achieved! 🎉
@@ -59,7 +69,7 @@
             </div>
             
             <div class="d-flex justify-content-between align-items-center text-xxs text-muted fw-semibold">
-                <span>Month-to-Date: <strong>₹{{ branch_goal_sales }}</strong></span>
+                <span>Period Sales: <strong>₹{{ branch_goal_sales }}</strong></span>
                 <span>Target: <strong>₹{{ branch_goal_target }}</strong></span>
             </div>
         </div>

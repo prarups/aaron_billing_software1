@@ -33,6 +33,6 @@ class MonthlyPayrollAdmin(admin.ModelAdmin):
 
 @admin.register(SalaryAdvance)
 class SalaryAdvanceAdmin(admin.ModelAdmin):
-    list_display = ('user', 'amount', 'month', 'year', 'date_given', 'payment_mode', 'status')
+    list_display = ('user', 'amount', 'settled_amount', 'month', 'year', 'date_given', 'payment_mode', 'status')
     list_filter = ('status', 'payment_mode', 'year', 'month')
     search_fields = ('user__username', 'user__employee_id', 'notes')

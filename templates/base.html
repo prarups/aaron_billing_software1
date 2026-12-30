@@ -29,11 +29,15 @@
             --sidebar-active-color: #4f46e5;
         }
 
+        html, body {
+            max-width: 100%;
+            overflow-x: hidden;
+        }
+
         body {
             font-family: 'Inter', sans-serif;
             color: #1f2937;
-            background: linear-gradient(135deg, #e2e8f0 0%, #f1f5f9 100%);
-            background-attachment: fixed;
+            background: linear-gradient(135deg, #eef2ff 0%, #f5f3ff 48%, #ecfeff 100%);
             min-height: 100vh;
             display: flex;
             flex-direction: column;
@@ -42,14 +46,16 @@
 
         /* Topbar Header styling */
         .navbar-header {
-            height: var(--header-height);
+            min-height: var(--header-height);
             background: linear-gradient(135deg, #ffffff 0%, #f5f7ff 100%);
             border-bottom: 1px solid rgba(79, 70, 229, 0.12);
-            padding: 0 0.75rem; /* reduced horizontal padding */
+            padding: 0.35rem 0.75rem;
             position: sticky;
             top: 0;
             z-index: 1038;
             box-shadow: 0 4px 12px rgba(79, 70, 229, 0.05);
+            width: 100%;
+            max-width: 100%;
         }
 
         .dropdown-menu {
@@ -64,7 +70,7 @@
             font-size: 1.4rem;
         }
 
-        /* Sidebar container styles */
+        /* Sidebar container styles — Vibrant Indigo-Violet-Blue Theme */
         .app-sidebar {
             width: var(--sidebar-width);
             flex-shrink: 0;
@@ -72,17 +78,34 @@
             position: sticky;
             top: var(--header-height);
             z-index: 1020;
-            background: rgba(255, 255, 255, 0.85);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border-right: 1px solid rgba(226, 232, 240, 0.8);
+            background: linear-gradient(180deg, #1e1b4b 0%, #312e81 48%, #1d4ed8 100%);
+            border-right: none;
+            box-shadow: 6px 0 28px -8px rgba(30, 27, 75, 0.35);
             transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
             display: flex;
             flex-direction: column;
         }
 
+        #mobileSidebar {
+            background: linear-gradient(180deg, #1e1b4b 0%, #312e81 48%, #1d4ed8 100%) !important;
+            color: #ffffff;
+        }
+
+        #mobileSidebar .offcanvas-header {
+            border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+        }
+
+        #mobileSidebar .offcanvas-title,
+        #mobileSidebar .offcanvas-title span {
+            color: #ffffff !important;
+        }
+
+        #mobileSidebar .btn-close {
+            filter: invert(1) grayscale(100%) brightness(200%);
+        }
+
         .sidebar-nav {
-            padding: 1.25rem 0.75rem;
+            padding: 0.65rem 0.65rem;
             list-style: none;
             margin: 0;
             flex-grow: 1;
@@ -90,9 +113,47 @@
         }
 
         .sidebar-footer {
-            background: rgba(248, 250, 252, 0.6);
-            backdrop-filter: blur(6px);
-            -webkit-backdrop-filter: blur(6px);
+            background: rgba(15, 23, 42, 0.28) !important;
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border-top: 1px solid rgba(255, 255, 255, 0.14) !important;
+            padding: 0.65rem 0.75rem !important;
+        }
+
+        .app-sidebar .sidebar-footer .text-dark,
+        #mobileSidebar .sidebar-footer .text-dark {
+            color: #ffffff !important;
+        }
+
+        .app-sidebar .sidebar-footer .text-muted,
+        #mobileSidebar .sidebar-footer .text-muted {
+            color: rgba(224, 231, 255, 0.78) !important;
+        }
+
+        .app-sidebar .sidebar-footer .badge,
+        #mobileSidebar .sidebar-footer .badge {
+            background: rgba(255, 255, 255, 0.18) !important;
+            color: #e0f2fe !important;
+            border-color: rgba(255, 255, 255, 0.25) !important;
+        }
+
+        .app-sidebar .sidebar-footer .bi-person-circle,
+        #mobileSidebar .sidebar-footer .bi-person-circle {
+            color: #a5f3fc !important;
+        }
+
+        .app-sidebar .sidebar-footer .btn-outline-danger,
+        #mobileSidebar .sidebar-footer .btn-outline-danger {
+            color: #fecdd3 !important;
+            border-color: rgba(254, 205, 211, 0.45) !important;
+            background: rgba(244, 63, 94, 0.18) !important;
+        }
+
+        .app-sidebar .sidebar-footer .btn-outline-danger:hover,
+        #mobileSidebar .sidebar-footer .btn-outline-danger:hover {
+            color: #ffffff !important;
+            background: linear-gradient(135deg, #f43f5e, #e11d48) !important;
+            border-color: transparent !important;
         }
 
         .text-xxs {
@@ -100,49 +161,81 @@
         }
 
         .sidebar-item {
-            margin-bottom: 0.35rem;
+            margin-bottom: 0.22rem;
+        }
+
+        .sidebar-item.border-top {
+            border-top: 1px solid rgba(255, 255, 255, 0.15) !important;
         }
 
         .sidebar-link {
             display: flex;
             align-items: center;
-            gap: 0.5rem; /* tighter icon-text gap */
-            padding: 0.5rem 0.75rem; /* reduced padding */
-            color: #4b5563;
+            gap: 0.55rem;
+            padding: 0.44rem 0.72rem;
+            color: rgba(241, 245, 249, 0.9);
             text-decoration: none;
             font-weight: 500;
-            border-radius: 0.5rem;
-            transition: all 0.2s ease;
-            font-size: 0.78rem; /* smaller font */
+            border-radius: 0.6rem;
+            transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+            font-size: 0.78rem;
+            line-height: 1.25;
         }
 
         .sidebar-link i {
-            font-size: 1.1rem;
-            color: #64748b;
-            transition: transform 0.2s ease, color 0.2s ease;
+            font-size: 0.95rem;
+            color: #93c5fd;
+            transition: transform 0.22s ease, color 0.22s ease;
         }
 
+        /* Vibrant per-icon colors */
+        .sidebar-link i.bi-grid-1x2-fill { color: #38bdf8; }
+        .sidebar-link i.bi-box-seam-fill { color: #fbbf24; }
+        .sidebar-link i.bi-clipboard-data-fill { color: #34d399; }
+        .sidebar-link i.bi-receipt { color: #fb7185; }
+        .sidebar-link i.bi-bar-chart-line-fill { color: #facc15; }
+        .sidebar-link i.bi-tags-fill { color: #e879f9; }
+        .sidebar-link i.bi-cpu-fill { color: #4ade80; }
+        .sidebar-link i.bi-arrow-return-left { color: #fb923c; }
+
         .sidebar-link:hover {
-            color: var(--primary-color);
-            background-color: rgba(79, 70, 229, 0.04);
+            color: #ffffff;
+            background: rgba(255, 255, 255, 0.14);
+            transform: translateX(4px);
         }
 
         .sidebar-link:hover i {
-            transform: scale(1.1);
-            color: var(--primary-color);
+            transform: scale(1.14);
         }
 
         .sidebar-link.active {
-            color: var(--sidebar-active-color);
-            background-color: var(--sidebar-active-bg);
-            font-weight: 600;
-            border-left: 3px solid var(--primary-color);
-            border-top-left-radius: 0px;
-            border-bottom-left-radius: 0px;
+            color: #ffffff !important;
+            background: linear-gradient(135deg, #6366f1 0%, #ec4899 100%);
+            font-weight: 700;
+            border-left: none;
+            border-radius: 0.75rem;
+            box-shadow: 0 6px 18px -4px rgba(236, 72, 153, 0.5);
         }
 
         .sidebar-link.active i {
-            color: var(--sidebar-active-color);
+            color: #ffffff !important;
+        }
+
+        .app-sidebar .sidebar-link.text-primary,
+        #mobileSidebar .sidebar-link.text-primary {
+            color: #a5f3fc !important;
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .app-sidebar .sidebar-link.text-primary i,
+        #mobileSidebar .sidebar-link.text-primary i {
+            color: #67e8f9 !important;
+        }
+
+        .app-sidebar .sidebar-link.text-primary:hover,
+        #mobileSidebar .sidebar-link.text-primary:hover {
+            background: rgba(6, 182, 212, 0.25);
+            color: #ffffff !important;
         }
 
         /* Sidebar Toggle classes */
@@ -153,14 +246,27 @@
         }
 
         /* Main Wrapper layout */
+        .app-body-shell {
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+        }
+
         .main-wrapper {
             flex-grow: 1;
             min-width: 0;
+            width: 100%;
+            max-width: 100%;
             min-height: calc(100vh - var(--header-height));
             display: flex;
             flex-direction: column;
             transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
             overflow-x: hidden;
+        }
+
+        .main-wrapper > main {
+            max-width: 100%;
+            min-width: 0;
         }
 
         /* Colorful Headers */
@@ -201,9 +307,59 @@
         }
 
         .card {
+            border: 1px solid rgba(99, 102, 241, 0.08);
+            border-radius: 1rem;
+            box-shadow: 0 8px 24px -10px rgba(79, 70, 229, 0.14);
+        }
+
+        /* Colorful Global Billing Table Headers & Vibrant Accents */
+        .main-wrapper .table thead {
+            background: linear-gradient(90deg, #eef2ff 0%, #f5f3ff 50%, #ecfdf5 100%);
+        }
+        .main-wrapper .table thead th {
+            background-color: transparent !important;
+            color: #312e81 !important;
+            border-bottom: 2px solid #c7d2fe !important;
+        }
+        .main-wrapper .table tbody tr:hover {
+            background-color: rgba(99, 102, 241, 0.04) !important;
+        }
+        .btn-success {
+            background: linear-gradient(135deg, #10b981, #059669);
             border: none;
-            border-radius: 0.75rem;
-            box-shadow: var(--card-shadow);
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25);
+        }
+        .btn-success:hover {
+            background: linear-gradient(135deg, #059669, #047857);
+            box-shadow: 0 6px 16px rgba(16, 185, 129, 0.35);
+        }
+        .btn-warning {
+            background: linear-gradient(135deg, #f59e0b, #ea580c);
+            border: none;
+            color: #ffffff !important;
+            box-shadow: 0 4px 12px rgba(245, 158, 11, 0.25);
+        }
+        .btn-warning:hover {
+            background: linear-gradient(135deg, #d97706, #c2410c);
+            color: #ffffff !important;
+        }
+        .billing-hero-banner {
+            border-radius: 1.1rem;
+            padding: 1rem 1.25rem;
+            color: #ffffff;
+            position: relative;
+            overflow: hidden;
+        }
+        .billing-hero-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 0.85rem;
+            background: rgba(255, 255, 255, 0.22);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: #ffffff;
+            flex-shrink: 0;
         }
 
         /* Fast POS Feel */
@@ -217,9 +373,25 @@
         }
 
         /* Responsive modifications */
-        @media (max-width: 767.98px) {
+        @media (min-width: 992px) and (max-width: 1279.98px) {
+            :root {
+                --sidebar-width: 220px;
+            }
+            .sidebar-link {
+                padding: 0.5rem 0.65rem;
+                font-size: 0.78rem;
+            }
+        }
+
+        @media (max-width: 991.98px) {
             .app-sidebar {
                 display: none !important;
+            }
+        }
+
+        @media (max-width: 575.98px) {
+            .navbar-brand {
+                font-size: 1.15rem;
             }
         }
     </style>
@@ -243,38 +415,35 @@
     </script>
     {% block extra_css %}{% endblock %}
 </head>
-<body data-branch-id="{% if user.is_owner or user.role == 'regional_manager' or user.role == 'owner' %}{% else %}{{ user.active_branch.id|default:'' }}{% endif %}">
+<body data-branch-id="{% if user.is_owner or user.is_regional_manager or user.role == 'owner' %}{% else %}{{ user.active_branch.id|default:'' }}{% endif %}">
     <!-- Header -->
     <header class="navbar-header d-flex align-items-center justify-content-between">
         {% if request.resolver_match.url_name == 'pos_index' or request.resolver_match.url_name == 'pos_view' %}
             <!-- On POS billing page: show mobile toggle, Brand Logo, and branch switcher/details -->
-            <div class="d-flex align-items-center gap-3 w-100">
+            <div class="d-flex align-items-center gap-2 gap-md-3 w-100 min-w-0">
                 <!-- Mobile Toggle -->
-                <button class="btn btn-link text-dark p-0 border-0 d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebar" aria-controls="mobileSidebar">
+                <button class="btn btn-link text-dark p-0 border-0 d-lg-none flex-shrink-0" type="button" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebar" aria-controls="mobileSidebar">
                     <i class="bi bi-list fs-2"></i>
                 </button>
 
                 <!-- Brand Logo -->
-                <a class="navbar-brand d-flex align-items-center m-0 me-2" href="{% url 'billing_redirect' %}">
-                    <img src="{% static 'images/aronlogonow.png' %}" alt="Aaron Billing" style="height:24px; width:auto;" class="align-self-center me-2"/>
-                    <span class="fw-bold tracking-tight">Aaron<span class="text-secondary">Billing</span></span>
+                <a class="navbar-brand d-flex align-items-center m-0 me-1 me-md-2 flex-shrink-0" href="{% url 'billing_redirect' %}">
+                    <img src="{% static 'images/aronlogonow.png' %}" alt="Aaron Billing" style="height:24px; width:auto;" class="align-self-center me-1 me-sm-2"/>
+                    <span class="fw-bold tracking-tight d-none d-sm-inline">Aaron<span class="text-secondary">Billing</span></span>
                 </a>
                 
                 {% if user.is_authenticated %}
                     {% with user_branches=user.accessible_branches_list %}
                     {% if user.has_all_branches or user.is_owner or user.is_manager or user_branches|length > 1 %}
-                        <form method="post" action="{% url 'switch_branch' %}" class="m-0">
+                        <form method="post" action="{% url 'switch_branch' %}" class="m-0 flex-grow-1 flex-sm-grow-0 min-w-0" style="max-width: 260px;">
                             {% csrf_token %}
-                            <div class="input-group input-group-sm" style="max-width: 250px;">
-                                <span class="input-group-text bg-light border-0 rounded-start-pill"><i class="bi bi-shop"></i></span>
-                                <select name="branch_id" class="form-select border-0 bg-light rounded-end-pill" data-no-search onchange="this.form.submit()">
+                            <div class="input-group input-group-sm w-100">
+                                <span class="input-group-text bg-light border-0 rounded-start-pill px-2"><i class="bi bi-shop"></i></span>
+                                <select name="branch_id" class="form-select border-0 bg-light rounded-end-pill text-truncate" data-no-search onchange="this.form.submit()" style="min-width: 0;">
                                     {% localize off %}
-                                    {% if user.has_all_branches or user.is_owner or user.role == 'regional_manager' or user.dashboard_access == 'regional_manager' %}
-                                    <option value="all" {% if not user.active_branch_id %}selected{% endif %}>🏢 All Branches</option>
-                                    {% endif %}
                                     {% for b in user_branches %}
                                     <option value="{{ b.id }}" {% if user.active_branch_id and b.id == user.active_branch_id %}selected{% endif %}>
-                                        {{ b.name }}
+                                        {{ b.name }}{% if b.code %} ({{ b.code }}){% endif %}
                                     </option>
                                     {% endfor %}
                                     {% endlocalize %}
@@ -282,25 +451,23 @@
                             </div>
                         </form>
                     {% elif user.active_branch %}
-                        <span class="navbar-text fw-bold text-primary"><i class="bi bi-shop me-1"></i>{{ user.active_branch.name }}</span>
-                    {% else %}
-                        <span class="navbar-text fw-bold text-primary"><i class="bi bi-shop me-1"></i>🏢 All Branches</span>
+                        <span class="navbar-text fw-bold text-primary text-truncate min-w-0" style="font-size: 0.85rem;"><i class="bi bi-shop me-1"></i>{{ user.active_branch.name }}{% if user.active_branch.code %} ({{ user.active_branch.code }}){% endif %}</span>
                     {% endif %}
                     {% endwith %}
                 {% endif %}
 
                 <!-- Exit POS Button -->
-                <div class="ms-auto d-flex align-items-center gap-2">
-                    <a href="{% url 'billing_redirect' %}" class="btn btn-outline-danger btn-sm rounded-pill px-3">
-                        <i class="bi bi-box-arrow-left me-1"></i> Exit POS
+                <div class="ms-auto d-flex align-items-center gap-2 flex-shrink-0">
+                    <a href="{% url 'billing_redirect' %}" class="btn btn-outline-danger btn-sm rounded-pill px-2 px-sm-3 text-nowrap">
+                        <i class="bi bi-box-arrow-left me-sm-1"></i><span class="d-none d-sm-inline">Exit POS</span><span class="d-inline d-sm-none">Exit</span>
                     </a>
                 </div>
             </div>
         {% else %}
             <!-- On normal pages: show full header controls -->
-            <div class="d-flex align-items-center gap-3">
+            <div class="d-flex align-items-center gap-2 gap-md-3 min-w-0">
                 <!-- Mobile Toggle -->
-                <button class="btn btn-link text-dark p-0 border-0 d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebar" aria-controls="mobileSidebar">
+                <button class="btn btn-link text-dark p-0 border-0 d-lg-none flex-shrink-0" type="button" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebar" aria-controls="mobileSidebar">
                     <i class="bi bi-list fs-2"></i>
                 </button>
 
@@ -309,37 +476,6 @@
                     <img src="{% static 'images/aronlogonow.png' %}" alt="Aaron Billing" style="height:24px; width:auto;" class="align-self-center me-2"/>
                     <span class="fw-bold tracking-tight">Aaron<span class="text-secondary">Billing</span></span>
                 </a>
-
-                {% if user.is_authenticated %}
-                    {% with user_branches=user.accessible_branches_list %}
-                    {% if user.has_all_branches or user.is_owner or user.is_manager or user_branches|length > 1 %}
-                        <form method="post" action="{% url 'switch_branch' %}" class="m-0">
-                            {% csrf_token %}
-                            <div class="input-group input-group-sm" style="max-width: 250px;">
-                                <span class="input-group-text bg-light border-0 rounded-start-pill"><i class="bi bi-shop"></i></span>
-                                <select name="branch_id" class="form-select border-0 bg-light rounded-end-pill" data-no-search onchange="this.form.submit()">
-                                    {% localize off %}
-                                    {% if user.has_all_branches or user.is_owner or user.role == 'regional_manager' or user.dashboard_access == 'regional_manager' %}
-                                    <option value="all" {% if not user.active_branch_id %}selected{% endif %}>🏢 All Branches</option>
-                                    {% endif %}
-                                    {% for b in user_branches %}
-                                    <option value="{{ b.id }}" {% if user.active_branch_id and b.id == user.active_branch_id %}selected{% endif %}>
-                                        {{ b.name }}
-                                    </option>
-                                    {% endfor %}
-                                    {% endlocalize %}
-                                </select>
-                            </div>
-                        </form>
-                    {% elif user.active_branch %}
-                        <span class="navbar-text fw-bold text-primary"><i class="bi bi-shop me-1"></i>{{ user.active_branch.name }}</span>
-                    {% elif user_branches|length == 1 %}
-                        <span class="navbar-text fw-bold text-primary"><i class="bi bi-shop me-1"></i>{{ user_branches.0.name }}</span>
-                    {% else %}
-                        <span class="navbar-text fw-bold text-primary"><i class="bi bi-shop me-1"></i>🏢 All Branches</span>
-                    {% endif %}
-                    {% endwith %}
-                {% endif %}
             </div>
 
             <!-- Right side user menu and login/guest option -->
@@ -389,6 +525,14 @@
                             <span>Sales Report</span>
                         </a>
                     </li>
+                    {% if user.is_system_admin %}
+                    <li class="sidebar-item">
+                        <a class="sidebar-link {% if request.resolver_match.url_name == 'sales_analytics' %}active{% endif %}" href="{% url 'sales_analytics' %}">
+                            <i class="bi bi-bar-chart-line-fill"></i>
+                            <span>Sales Analytics</span>
+                        </a>
+                    </li>
+                    {% endif %}
                     {% endif %}
                     <li class="sidebar-item">
                         <a class="sidebar-link {% if 'combo' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'combo_list' %}">
@@ -396,12 +540,14 @@
                             <span>{% if user.role == 'owner' %}Manage Combos{% else %}Combo Offers{% endif %}</span>
                         </a>
                     </li>
+                    {% if user.can_access_pos %}
                     <li class="sidebar-item">
                         <a class="sidebar-link {% if 'pos' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'pos_index' %}">
                             <i class="bi bi-cpu-fill"></i>
                             <span>POS Billing</span>
                         </a>
                     </li>
+                    {% endif %}
                     <li class="sidebar-item">
                         <a class="sidebar-link {% if request.resolver_match.url_name == 'return_create' %}active{% endif %}" href="{% url 'return_create' %}">
                             <i class="bi bi-arrow-return-left"></i>
@@ -410,7 +556,7 @@
                     </li>
                     
                     <!-- Switch Portal Button -->
-                    <li class="sidebar-item mt-3 pt-3 border-top">
+                    <li class="sidebar-item mt-2 pt-2 border-top">
                         <a class="sidebar-link text-primary fw-bold" href="{% url 'portal_choice' %}">
                             <i class="bi bi-arrow-left-right text-primary"></i>
                             <span>Switch Portal</span>
@@ -447,10 +593,10 @@
     </div>
 
     <!-- Main Container Layout -->
-    <div class="d-flex flex-grow-1">
+    <div class="d-flex flex-grow-1 app-body-shell">
         <!-- Desktop Sidebar -->
         {% if request.resolver_match.url_name != 'pos_index' and request.resolver_match.url_name != 'pos_view' %}
-        <aside class="app-sidebar d-none d-md-block">
+        <aside class="app-sidebar d-none d-lg-flex">
             <ul class="sidebar-nav">
                 {% if user.is_authenticated %}
                     <!-- Billing & POS Portal Sidebars -->
@@ -479,6 +625,14 @@
                             <span>Sales Report</span>
                         </a>
                     </li>
+                    {% if user.is_system_admin %}
+                    <li class="sidebar-item">
+                        <a class="sidebar-link {% if request.resolver_match.url_name == 'sales_analytics' %}active{% endif %}" href="{% url 'sales_analytics' %}">
+                            <i class="bi bi-bar-chart-line-fill"></i>
+                            <span>Sales Analytics</span>
+                        </a>
+                    </li>
+                    {% endif %}
                     {% endif %}
                     <li class="sidebar-item">
                         <a class="sidebar-link {% if 'combo' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'combo_list' %}">
@@ -486,12 +640,14 @@
                             <span>{% if user.role == 'owner' %}Manage Combos{% else %}Combo Offers{% endif %}</span>
                         </a>
                     </li>
+                    {% if user.can_access_pos %}
                     <li class="sidebar-item">
                         <a class="sidebar-link {% if 'pos' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'pos_index' %}">
                             <i class="bi bi-cpu-fill"></i>
                             <span>POS Billing</span>
                         </a>
                     </li>
+                    {% endif %}
                     <li class="sidebar-item">
                         <a class="sidebar-link {% if request.resolver_match.url_name == 'return_create' %}active{% endif %}" href="{% url 'return_create' %}">
                             <i class="bi bi-arrow-return-left"></i>
@@ -500,7 +656,7 @@
                     </li>
                     
                     <!-- Switch Portal Button -->
-                    <li class="sidebar-item mt-3 pt-3 border-top">
+                    <li class="sidebar-item mt-2 pt-2 border-top">
                         <a class="sidebar-link text-primary fw-bold" href="{% url 'portal_choice' %}">
                             <i class="bi bi-arrow-left-right text-primary"></i>
                             <span>Switch Portal</span>
@@ -537,7 +693,7 @@
 
         <!-- Main Wrapper -->
         <div class="main-wrapper">
-            <main class="container-fluid pt-2 pb-3 px-3">
+            <main class="container-fluid pt-2 pb-3 px-2 px-sm-3">
                 {% block messages %}
                     {% if messages %}
                     <div class="messages-container mb-3">
@@ -557,7 +713,7 @@
 
     <footer class="footer mt-auto py-3 bg-white border-top shadow-sm text-center">
         <div class="container-fluid">
-            <span class="text-muted small">Build version: <strong class="text-primary">2.4</strong> | Release Date: <strong>2026-12-11</strong> | Time: <strong>10:49 AM</strong></span>
+            <span class="text-muted small">Build version: <strong class="text-primary">2.5</strong> | Release Date: <strong>2026-12-31</strong></span>
         </div>
     </footer>
 

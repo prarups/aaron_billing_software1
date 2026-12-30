@@ -4,3 +4,7 @@ class AuditConfig(AppConfig):
     default_auto_field = 'django.db.models.BigAutoField'
     name = 'audit'
     verbose_name = 'Audit Logging'
+
+    def ready(self):
+        from .signals import connect_audit_signals
+        connect_audit_signals()

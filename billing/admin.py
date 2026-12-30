@@ -1,7 +1,7 @@
 from django.contrib import admin
 import csv
 from django.http import HttpResponse
-from .models import Bill, BillItem
+from .models import Bill, BillItem, BranchGoal
 
 class BillItemInline(admin.TabularInline):
     model = BillItem
@@ -39,3 +39,10 @@ class BillAdmin(admin.ModelAdmin):
             row = writer.writerow([getattr(obj, field) for field in field_names])
 
         return response
+
+
+@admin.register(BranchGoal)
+class BranchGoalAdmin(admin.ModelAdmin):
+    list_display = ('branch', 'start_date', 'end_date', 'target_sales', 'updated_at')
+    list_filter = ('branch', 'start_date', 'end_date')
+    search_fields = ('branch__name',)

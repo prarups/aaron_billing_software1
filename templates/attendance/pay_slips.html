@@ -312,7 +312,15 @@
                         <td>
                             {% if payroll.advance_amount > 0 %}
                                 <div class="text-warning fw-bold" style="font-size: 0.72rem;">Adv: -₹ {{ payroll.advance_amount|floatformat:2 }}</div>
+                                {% if payroll.prior_advance_amount > 0 %}
+                                    <div class="text-muted" style="font-size: 0.64rem;">(Incl. ₹ {{ payroll.prior_advance_amount|floatformat:2 }} prior due)</div>
+                                {% endif %}
                                 <div class="text-primary fw-bold" style="font-size: 0.74rem;">Pay: ₹ {{ payroll.balance_payout|floatformat:2 }}</div>
+                                {% if payroll.advance_shortfall > 0 %}
+                                    <div class="text-danger fw-bold" style="font-size: 0.68rem;">
+                                        <i class="bi bi-exclamation-circle-fill me-0.5"></i>Due: ₹ {{ payroll.advance_shortfall|floatformat:2 }}
+                                    </div>
+                                {% endif %}
                             {% else %}
                                 <span class="text-muted" style="font-size: 0.72rem;">No Advance</span>
                             {% endif %}

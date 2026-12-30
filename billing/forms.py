@@ -289,6 +289,9 @@ class ReturnCreateForm(forms.Form):
             except (ValueError, KeyError, TypeError):
                 raise forms.ValidationError('Invalid product, quantity, or replacement product in return list.')
 
+            if rep_qty < 1:
+                raise forms.ValidationError('Exchange / replacement quantity must be at least 1.')
+
             if item_id is not None:
                 if qty < 1:
                     raise forms.ValidationError('Return quantity must be at least 1.')

@@ -21,7 +21,6 @@
 
 body {
     background: linear-gradient(135deg, #e2e8f0 0%, #f1f5f9 100%);
-    background-attachment: fixed;
     -webkit-font-smoothing: antialiased;
     letter-spacing: -0.01em;
 }
@@ -113,11 +112,27 @@ body {
     animation: cartBounce 0.3s ease;
 }
 
-/* Mobile Navigation Optimization */
+/* Mobile & Laptop Responsive Fit Safety Rules */
+html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+}
+
+.card, .glass-card, .stats-card {
+    min-width: 0;
+    max-width: 100%;
+}
+
+.table-responsive {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
 @media (max-width: 768px) {
     .container-fluid {
-        padding-left: 1rem;
-        padding-right: 1rem;
+        padding-left: 0.65rem;
+        padding-right: 0.65rem;
     }
     
     .glass-card {

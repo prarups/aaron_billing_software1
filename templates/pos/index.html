@@ -331,26 +331,27 @@
     <div class="row g-3 pos-container">
         <!-- POS Catalog (Left Side on Desktop) -->
         <div class="col-lg-5" id="section-catalog">
-            <div class="glass-card p-4 mb-3 border-0 shadow-sm">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h5 class="fw-bold m-0 text-primary"><i class="bi bi-search me-2"></i>Search Items</h5>
-                    <button class="btn btn-outline-primary btn-xs rounded-pill px-2.5 py-1 text-xxs shadow-none" id="toggle-scanner" style="border: 1.5px solid rgba(79, 70, 229, 0.4);">
-                        <i class="bi bi-camera me-1"></i> Scan
+            <div class="card p-0 mb-3 border-0 shadow-sm overflow-hidden bg-white">
+                <div class="px-3 py-2 d-flex justify-content-between align-items-center" style="background: linear-gradient(120deg, #4f46e5 0%, #7c3aed 100%);">
+                    <h6 class="fw-bold m-0 text-white"><i class="bi bi-search me-2"></i>Search Items</h6>
+                    <button class="btn btn-light btn-xs rounded-pill px-2 py-1 text-xxs fw-bold text-primary shadow-sm" id="toggle-scanner">
+                        <i class="bi bi-camera-fill me-1"></i> Scan
                     </button>
                 </div>
-                
-                <!-- Scanner -->
-                <div class="scanner-container mb-3" id="scanner-wrapper">
-                    <div id="reader"></div>
-                </div>
-
-                <!-- Manual Search -->
-                <div class="row g-2">
-                    <div class="col-8 col-md-9">
-                        <input type="text" id="barcode-input" class="form-control rounded-pill border-0 shadow-sm bg-light py-1.5 px-3 text-xs" placeholder="Search by name or enter barcode...">
+                <div class="p-3">
+                    <!-- Scanner -->
+                    <div class="scanner-container mb-3" id="scanner-wrapper">
+                        <div id="reader"></div>
                     </div>
-                    <div class="col-4 col-md-3">
-                        <button class="btn btn-vibrant w-100 rounded-pill shadow-sm py-1.5 text-xs fw-bold" id="add-by-barcode">Add</button>
+
+                    <!-- Manual Search -->
+                    <div class="row g-2">
+                        <div class="col-8 col-md-9">
+                            <input type="text" id="barcode-input" class="form-control rounded-pill border-0 shadow-sm bg-light py-1.5 px-3 text-xs" placeholder="Search by name or enter barcode...">
+                        </div>
+                        <div class="col-4 col-md-3">
+                            <button class="btn btn-vibrant w-100 rounded-pill shadow-sm py-1.5 text-xs fw-bold" id="add-by-barcode">Add</button>
+                        </div>
                     </div>
                 </div>
                 <!-- Hidden input for hardware scanner -->
@@ -378,20 +379,21 @@
             </div>
 
             <!-- Product List / Quick Pick -->
-            <div class="glass-card p-4 border-0 shadow-sm mb-4">
-                <div class="d-flex justify-content-between align-items-center mb-3 quick-select-header">
-                    <h6 class="text-muted small fw-bold m-0">QUICK SELECT</h6>
+            <div class="card p-0 border-0 shadow-sm mb-4 overflow-hidden bg-white">
+                <div class="px-3 py-2 d-flex justify-content-between align-items-center quick-select-header" style="background: linear-gradient(120deg, #0d9488 0%, #0284c7 100%);">
+                    <h6 class="text-white small fw-bold m-0"><i class="bi bi-grid-3x3-gap-fill me-1"></i>QUICK SELECT</h6>
                     <div class="d-flex align-items-center gap-2">
                         {% if combo_groups_json != '[]' %}
-                        <span class="badge rounded-pill px-2 py-1" style="background:#eef2ff; color:#4338ca; border:1px solid #c7d2fe; font-size:0.65rem;"><i class="bi bi-lightning-charge-fill me-1"></i>Combo pricing active</span>
+                        <span class="badge rounded-pill px-2 py-1" style="background:rgba(255,255,255,0.22); color:#ffffff; border:1px solid rgba(255,255,255,0.35); font-size:0.65rem;"><i class="bi bi-lightning-charge-fill text-warning me-1"></i>Combo Active</span>
                         {% endif %}
-                        <span class="text-primary small fw-bold">{{ total_products_count|default:registrations.count }} Items</span>
+                        <span class="badge bg-white text-primary rounded-pill px-2 py-1 fw-bold" style="font-size:0.68rem;">{{ total_products_count|default:registrations.count }} Items</span>
                     </div>
                 </div>
+                <div class="p-3">
                 <div class="row g-2 product-grid catalog-scroll">
                     {% for reg in registrations %}
                     <div class="col-4 col-sm-3 col-md-2 product-card-col initial-card">
-                        <div class="pos-item-card glass-card p-2 text-center h-100 border-0 bg-white" 
+                        <div class="pos-item-card p-2 text-center h-100 bg-white rounded-3 shadow-sm" style="border: 1px solid #e0e7ff; border-top: 3px solid #6366f1;" 
                              id="product-{{ reg.product.id }}"
                              data-product-id="{{ reg.product.id }}"
                              data-product-name="{{ reg.product.name }}"
@@ -417,15 +419,16 @@
                     </div>
                     {% endfor %}
                 </div>
+                </div>
             </div>
         </div>
 
         <!-- Cart (Right Side on Desktop) -->
         <div class="col-lg-7 d-none d-lg-block" id="section-cart">
-            <div class="glass-card h-100 d-flex flex-column shadow-sm border-0 cart-card">
-                <div class="card-header bg-transparent pt-3.5 pb-2 px-3 border-0 d-flex justify-content-between align-items-center">
-                    <h5 class="fw-bold m-0 text-primary fs-6"><i class="bi bi-bag-check-fill me-2"></i>Checkout</h5>
-                    <span class="badge bg-vibrant rounded-pill px-3 py-1.5" id="cart-count">0 Items</span>
+            <div class="card h-100 d-flex flex-column shadow-sm border-0 overflow-hidden bg-white cart-card">
+                <div class="card-header py-2 px-3 border-0 d-flex justify-content-between align-items-center" style="background: linear-gradient(120deg, #312e81 0%, #4f46e5 55%, #7c3aed 100%);">
+                    <h5 class="fw-bold m-0 text-white fs-6"><i class="bi bi-bag-check-fill me-2 text-warning"></i>Checkout</h5>
+                    <span class="badge bg-white text-primary rounded-pill px-3 py-1 fw-bold shadow-sm" id="cart-count">0 Items</span>
                 </div>
                 <div class="card-body flex-grow-1 px-3 py-0">
                     <!-- Combo Progress Tracker (shown when combo group items are in cart) -->

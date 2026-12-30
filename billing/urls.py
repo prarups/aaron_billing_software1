@@ -1,8 +1,9 @@
 from django.urls import path
-from . import views, return_views
+from . import views, return_views, analytics_views
 
 urlpatterns = [
     path('', views.pos_index, name='pos_index'),
+    path('analytics/', analytics_views.sales_analytics, name='sales_analytics'),
     path('get-product/', views.get_product_by_barcode, name='get_product_by_barcode'),
     path('search-products/', views.search_products, name='search_products'),
     path('process-bill/', views.process_bill, name='process_bill'),

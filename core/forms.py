@@ -79,7 +79,7 @@ class ProductForm(forms.ModelForm):
             'size': 'HSN',
         }
         widgets = {
-            'name': forms.TextInput(attrs={'class': 'form-control rounded-pill'}),
+            'name': forms.TextInput(attrs={'class': 'form-control rounded-pill', 'required': 'required', 'placeholder': 'Enter product name'}),
             'barcode': forms.TextInput(attrs={'class': 'form-control rounded-pill'}),
             'price': forms.NumberInput(attrs={'class': 'form-control rounded-pill', 'step': '1'}),
             'size': forms.TextInput(attrs={'class': 'form-control rounded-pill', 'placeholder': 'HSN Code'}),
@@ -87,8 +87,17 @@ class ProductForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Product name is strictly mandatory
+        self.fields['name'].required = True
+        self.fields['name'].error_messages['required'] = "Product name is required."
         # Ensure branch dropdown shows the branch name
         self.fields['initial_branch'].label_from_instance = lambda obj: obj.name
+
+    def clean_name(self):
+        name = (self.cleaned_data.get('name') or '').strip()
+        if not name:
+            raise forms.ValidationError("Product name is required and cannot be blank.")
+        return name
 
     def clean_barcode(self):
         barcode = self.cleaned_data.get('barcode')

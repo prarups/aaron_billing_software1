@@ -27,6 +27,7 @@ urlpatterns = [
     path('advances/', views.salary_advance_list, name='salary_advance_list'),
     path('advances/staff-search/', views.salary_advance_staff_search, name='salary_advance_staff_search'),
     path('advances/add/', views.salary_advance_create, name='salary_advance_create'),
+    path('advances/settle/<int:pk>/', views.salary_advance_settle_balance, name='salary_advance_settle_balance'),
     path('advances/delete/<int:pk>/', views.salary_advance_delete, name='salary_advance_delete'),
     path('pay-slips/', views.pay_slips_view, name='pay_slips'),
     path('salaries/config/<int:user_id>/', views.salary_config_view, name='salary_config'),

@@ -53,34 +53,131 @@ class RoleForm(forms.ModelForm):
 
 
 
+def _parse_goal_date_range(start_str=None, end_str=None, month_str=None):
+    """
+    Parse custom From Date / To Date strings (YYYY-MM-DD), with optional fallback to
+    legacy YYYY-MM month strings. Returns (start_date, end_date).
+    """
+    import calendar
+    import datetime
+
+    if start_str and end_str:
+        start_date = datetime.datetime.strptime(start_str.strip(), '%Y-%m-%d').date()
+        end_date = datetime.datetime.strptime(end_str.strip(), '%Y-%m-%d').date()
+        if end_date < start_date:
+            raise ValueError("To Date must be on or after From Date.")
+        return start_date, end_date
+
+    if month_str:
+        month_date = datetime.datetime.strptime(month_str.strip(), '%Y-%m').date().replace(day=1)
+        last_day = calendar.monthrange(month_date.year, month_date.month)[1]
+        return month_date, datetime.date(month_date.year, month_date.month, last_day)
+
+    raise ValueError("From Date and To Date are required.")
+
+
+def _get_branch_goals_progress_map(branch_ids, today=None):
+    """
+    For each branch_id, resolve its active BranchGoal (start_date <= today <= end_date),
+    falling back to its nearest upcoming goal (start_date > today) if none covers today.
+    Computes actual Bill sales strictly within each goal's [start_date, end_date] range.
+    """
+    import datetime
+
+    if not branch_ids:
+        return {}
+
+    today = today or timezone.localdate()
+    candidate_goals = list(
+        BranchGoal.objects.filter(
+            branch_id__in=branch_ids,
+            end_date__gte=today,
+        ).order_by('branch_id', '-updated_at', '-id')
+    )
+
+    active_by_branch = {}
+    upcoming_by_branch = {}
+    for g in candidate_goals:
+        if g.start_date <= today <= g.end_date:
+            if g.branch_id not in active_by_branch:
+                active_by_branch[g.branch_id] = g
+        elif g.start_date > today:
+            prev = upcoming_by_branch.get(g.branch_id)
+            if prev is None or g.start_date < prev.start_date:
+                upcoming_by_branch[g.branch_id] = g
+
+    selected_goals = {}
+    for bid in branch_ids:
+        g = active_by_branch.get(bid) or upcoming_by_branch.get(bid)
+        if g is not None:
+            selected_goals[bid] = g
+
+    if not selected_goals:
+        return {}
+
+    # Group branches sharing the same (start_date, end_date) to minimize DB queries
+    range_groups = {}
+    for bid, g in selected_goals.items():
+        range_groups.setdefault((g.start_date, g.end_date), []).append(bid)
+
+    sales_by_branch = {}
+    for (s_date, e_date), group_bids in range_groups.items():
+        start_dt = timezone.make_aware(datetime.datetime.combine(s_date, datetime.time.min))
+        end_dt = timezone.make_aware(datetime.datetime.combine(e_date, datetime.time.max))
+        rows = (
+            Bill.objects.filter(branch_id__in=group_bids, created_at__range=(start_dt, end_dt))
+            .values('branch_id')
+            .annotate(total=Sum('total_amount'))
+        )
+        for row in rows:
+            sales_by_branch[row['branch_id']] = int(row['total'] or 0)
+
+    result = {}
+    for bid, g in selected_goals.items():
+        target = int(g.target_sales or 0)
+        sales = sales_by_branch.get(bid, 0)
+        if target > 0:
+            pct = min(100, int((sales * 100) / target))
+            pct_exact = round((sales * 100) / target, 1)
+        else:
+            pct = 0
+            pct_exact = 0
+        result[bid] = {
+            'goal': g,
+            'target': target,
+            'sales': sales,
+            'percent': pct,
+            'percent_exact': pct_exact,
+            'start_date': g.start_date,
+            'end_date': g.end_date,
+            'period_label': g.period_label,
+            'is_upcoming': g.start_date > today,
+        }
+    return result
+
+
 def add_branch_goal_context(user, context):
     branch = user.active_branch
     if branch:
-        today = timezone.now().date()
-        today = timezone.now().date()
-        current_month_start = today.replace(day=1)
-        import datetime
-        import calendar
-        current_month_start_dt = timezone.make_aware(datetime.datetime(today.year, today.month, 1, 0, 0, 0))
-        _, last_day = calendar.monthrange(today.year, today.month)
-        current_month_end_dt = timezone.make_aware(datetime.datetime(today.year, today.month, last_day, 23, 59, 59))
-        
-        goal = BranchGoal.objects.filter(branch=branch, month=current_month_start).first()
-        monthly_sales = Bill.objects.filter(branch=branch, created_at__range=(current_month_start_dt, current_month_end_dt)).aggregate(total=Sum('total_amount'))['total'] or 0
-        
-        context['branch_goal_target'] = int(goal.target_sales) if goal else 0
-        context['branch_goal_sales'] = int(monthly_sales)
-        if context['branch_goal_target'] > 0:
-            context['branch_goal_percent'] = min(100, int((context['branch_goal_sales'] * 100) / context['branch_goal_target']))
-            context['branch_goal_percent_exact'] = round((context['branch_goal_sales'] * 100) / context['branch_goal_target'], 1)
-        else:
-            context['branch_goal_percent'] = 0
-            context['branch_goal_percent_exact'] = 0
-    else:
-        context['branch_goal_target'] = 0
-        context['branch_goal_sales'] = 0
-        context['branch_goal_percent'] = 0
-        context['branch_goal_percent_exact'] = 0
+        progress = _get_branch_goals_progress_map([branch.id]).get(branch.id)
+        if progress:
+            context['branch_goal_target'] = progress['target']
+            context['branch_goal_sales'] = progress['sales']
+            context['branch_goal_percent'] = progress['percent']
+            context['branch_goal_percent_exact'] = progress['percent_exact']
+            context['branch_goal_period'] = progress['period_label']
+            context['branch_goal_is_upcoming'] = progress['is_upcoming']
+            context['branch_goal_start_date'] = progress['start_date']
+            context['branch_goal_end_date'] = progress['end_date']
+            return
+    context['branch_goal_target'] = 0
+    context['branch_goal_sales'] = 0
+    context['branch_goal_percent'] = 0
+    context['branch_goal_percent_exact'] = 0
+    context['branch_goal_period'] = ''
+    context['branch_goal_is_upcoming'] = False
+    context['branch_goal_start_date'] = None
+    context['branch_goal_end_date'] = None
 
 
 @login_required
@@ -239,7 +336,6 @@ class OwnerDashboardView(TemplateView):
         context['total_cash_today'] = total_bill_cash + ret_cash
         context['total_online_today'] = total_bill_online + ret_online
         context['transaction_count_today'] = total_tx_count
-        context['total_product_count'] = Product.objects.count()
         
         # Single grouped scan of ProductRegistry provides low_stock_count + per-branch stock & product counts
         reg_qs = ProductRegistry.objects.all() if has_all_branches else ProductRegistry.objects.filter(branch__in=accessible_branches)
@@ -265,33 +361,13 @@ class OwnerDashboardView(TemplateView):
         context['total_current_stock'] = sum((item['total_stock'] or 0) for item in stock_by_branch_data)
         context['total_items_sold'] = sum(sold_by_branch.values())
 
-        staff_qs_count = User.objects.filter(is_active=True)
-        if not has_all_branches:
-            staff_qs_count = staff_qs_count.filter(branches__in=accessible_branches)
-        branch_staff_data = list(staff_qs_count.values('branches').annotate(cnt=Count('id')))
-        branch_staff_map = {item['branches']: item['cnt'] for item in branch_staff_data if item['branches'] is not None}
+        branch_ids_scope = None if has_all_branches else [b.id for b in accessible_branches]
+        branch_staff_map = _get_branch_staff_counts(branch_ids=branch_ids_scope)
 
         # Attach current month goal and actual monthly sales
-        today = timezone.now().date()
-        current_month_start = today.replace(day=1)
-        import calendar
-        current_month_start_dt = timezone.make_aware(datetime.datetime(today.year, today.month, 1, 0, 0, 0))
-        _, last_day = calendar.monthrange(today.year, today.month)
-        current_month_end_dt = timezone.make_aware(datetime.datetime(today.year, today.month, last_day, 23, 59, 59))
-
-        goals_qs = BranchGoal.objects.filter(month=current_month_start)
-        monthly_bills_qs = Bill.objects.filter(created_at__range=(current_month_start_dt, current_month_end_dt))
-        if not has_all_branches:
-            goals_qs = goals_qs.filter(branch__in=accessible_branches)
-            monthly_bills_qs = monthly_bills_qs.filter(branch__in=accessible_branches)
-
-        goals_dict = dict(goals_qs.values_list('branch_id', 'target_sales'))
-        monthly_sales_dict = {
-            row['branch']: row['total']
-            for row in monthly_bills_qs.values('branch').annotate(total=Sum('total_amount'))
-        }
-
         branches_list = list(accessible_branches)
+        goal_progress_map = _get_branch_goals_progress_map([b.id for b in branches_list])
+
         for b in branches_list:
             bs = branch_sales_map.get(b.id, {})
             b.today_sales = bs.get('total_sales') or 0
@@ -303,14 +379,25 @@ class OwnerDashboardView(TemplateView):
             b.current_stock_qty = int(stock_info.get('total_stock') or 0)
             b.current_product_count = int(stock_info.get('product_count') or 0)
             b.items_sold_qty = int(sold_by_branch.get(b.id, 0))
-            b.current_goal = int(goals_dict.get(b.id, 0))
-            b.current_month_sales = int(monthly_sales_dict.get(b.id, 0))
-            if b.current_goal > 0:
-                b.current_goal_percent = min(100, int((b.current_month_sales * 100) / b.current_goal))
-                b.current_goal_percent_exact = round((b.current_month_sales * 100) / b.current_goal, 1)
+            gp = goal_progress_map.get(b.id)
+            if gp:
+                b.current_goal = gp['target']
+                b.current_month_sales = gp['sales']
+                b.current_goal_percent = gp['percent']
+                b.current_goal_percent_exact = gp['percent_exact']
+                b.current_goal_period = gp['period_label']
+                b.current_goal_start_iso = gp['start_date'].strftime('%Y-%m-%d')
+                b.current_goal_end_iso = gp['end_date'].strftime('%Y-%m-%d')
+                b.current_goal_is_upcoming = gp['is_upcoming']
             else:
+                b.current_goal = 0
+                b.current_month_sales = 0
                 b.current_goal_percent = 0
                 b.current_goal_percent_exact = 0
+                b.current_goal_period = ''
+                b.current_goal_start_iso = ''
+                b.current_goal_end_iso = ''
+                b.current_goal_is_upcoming = False
 
         # Sort branches: highest sales first, then by name
         branches_list.sort(key=lambda b: (-b.today_sales, b.name))
@@ -334,11 +421,11 @@ class OwnerDashboardView(TemplateView):
         context['branches_by_code'] = branches_by_code_list
         context['branch_search'] = branch_search
         
-        # Recent bills: prefetch items and products to eliminate N+1 queries in template render
+        # Recent bills: prefetch items__product for bill.total_savings combo badge in owner.html
         recent_bills_qs = Bill.objects.all() if has_all_branches else Bill.objects.filter(branch__in=accessible_branches)
         context['recent_bills'] = list(
             recent_bills_qs
-            .select_related('branch', 'staff')
+            .select_related('branch')
             .prefetch_related('items__product')
             .order_by('-created_at')[:5]
         )
@@ -707,33 +794,60 @@ def set_branch_goal_ajax(request):
         return JsonResponse({'success': False, 'error': 'Unauthorized'}, status=403)
     if request.method == 'POST':
         branch_id = request.POST.get('branch_id')
-        month_str = request.POST.get('month') # expected "YYYY-MM"
+        start_str = request.POST.get('start_date')
+        end_str = request.POST.get('end_date')
+        month_str = request.POST.get('month')  # legacy fallback "YYYY-MM"
         target_sales = request.POST.get('target_sales')
         
-        if not branch_id or not month_str or not target_sales:
-            return JsonResponse({'success': False, 'error': 'Missing required fields.'}, status=400)
+        if not branch_id or not target_sales or (not (start_str and end_str) and not month_str):
+            return JsonResponse({'success': False, 'error': 'Missing required fields (Branch, From Date, To Date, Target Sales).'}, status=400)
             
         try:
+            from django.db import transaction
+
             branch = get_object_or_404(Branch, pk=branch_id)
-            # Parse YYYY-MM
-            month_date = timezone.datetime.strptime(month_str, '%Y-%m').date()
-            # Normalize to first day of the month
-            month_date = month_date.replace(day=1)
-            target_sales_val = int(float(target_sales))
-            
-            goal, created = BranchGoal.objects.update_or_create(
-                branch=branch,
-                month=month_date,
-                defaults={'target_sales': target_sales_val}
-            )
+            start_date, end_date = _parse_goal_date_range(start_str, end_str, month_str)
+            target_sales_val = int(round(float(target_sales)))
+            if target_sales_val <= 0:
+                return JsonResponse({'success': False, 'error': 'Target sales must be greater than ₹0.'}, status=400)
+
+            with transaction.atomic():
+                overlapping = list(
+                    BranchGoal.objects.select_for_update().filter(
+                        branch=branch,
+                        start_date__lte=end_date,
+                        end_date__gte=start_date,
+                    ).order_by('-updated_at', '-id')
+                )
+                if overlapping:
+                    goal = overlapping[0]
+                    goal.start_date = start_date
+                    goal.end_date = end_date
+                    goal.month = start_date.replace(day=1)
+                    goal.target_sales = target_sales_val
+                    goal.save()
+                    if len(overlapping) > 1:
+                        BranchGoal.objects.filter(id__in=[g.id for g in overlapping[1:]]).delete()
+                else:
+                    goal = BranchGoal.objects.create(
+                        branch=branch,
+                        start_date=start_date,
+                        end_date=end_date,
+                        month=start_date.replace(day=1),
+                        target_sales=target_sales_val,
+                    )
+
             return JsonResponse({
                 'success': True,
                 'branch_id': branch.id,
-                'month': month_str,
-                'target_sales': int(goal.target_sales)
+                'goal_id': goal.id,
+                'start_date': goal.start_date.strftime('%Y-%m-%d'),
+                'end_date': goal.end_date.strftime('%Y-%m-%d'),
+                'period_label': goal.period_label,
+                'target_sales': int(goal.target_sales),
             })
-        except ValueError:
-            return JsonResponse({'success': False, 'error': 'Invalid format or values.'}, status=400)
+        except ValueError as ve:
+            return JsonResponse({'success': False, 'error': str(ve) or 'Invalid date format or values.'}, status=400)
             
     return JsonResponse({'success': False, 'error': 'POST method required.'}, status=405)
 
@@ -744,47 +858,55 @@ def get_suggested_goal_ajax(request):
         return JsonResponse({'success': False, 'error': 'Unauthorized'}, status=403)
         
     branch_id = request.GET.get('branch_id')
-    month_str = request.GET.get('month') # expected "YYYY-MM"
+    start_str = request.GET.get('start_date')
+    end_str = request.GET.get('end_date')
+    month_str = request.GET.get('month')  # legacy fallback "YYYY-MM"
     
-    if not branch_id or not month_str:
+    if not branch_id or (not (start_str and end_str) and not month_str):
         return JsonResponse({'success': False, 'error': 'Missing required parameters.'}, status=400)
         
     try:
-        branch = get_object_or_404(Branch, pk=branch_id)
-        month_date = timezone.datetime.strptime(month_str, '%Y-%m').date()
-        month_date = month_date.replace(day=1)
-        
-        # Calculate previous month
-        if month_date.month == 1:
-            prev_year = month_date.year - 1
-            prev_month = 12
-        else:
-            prev_year = month_date.year
-            prev_month = month_date.month - 1
-            
         import datetime
-        import calendar
         import math
+
+        branch = get_object_or_404(Branch, pk=branch_id)
+        start_date, end_date = _parse_goal_date_range(start_str, end_str, month_str)
+        duration_days = (end_date - start_date).days + 1
+
+        # Compare against the immediately preceding period of the exact same duration
+        prev_end_date = start_date - datetime.timedelta(days=1)
+        prev_start_date = prev_end_date - datetime.timedelta(days=duration_days - 1)
+
+        prev_start_dt = timezone.make_aware(datetime.datetime.combine(prev_start_date, datetime.time.min))
+        prev_end_dt = timezone.make_aware(datetime.datetime.combine(prev_end_date, datetime.time.max))
         
-        prev_start = timezone.make_aware(datetime.datetime(prev_year, prev_month, 1, 0, 0, 0))
-        _, last_day = calendar.monthrange(prev_year, prev_month)
-        prev_end = timezone.make_aware(datetime.datetime(prev_year, prev_month, last_day, 23, 59, 59))
+        previous_sales = Bill.objects.filter(
+            branch=branch,
+            created_at__range=(prev_start_dt, prev_end_dt)
+        ).aggregate(total=Sum('total_amount'))['total'] or 0
         
-        previous_sales = Bill.objects.filter(branch=branch, created_at__range=(prev_start, prev_end)).aggregate(total=Sum('total_amount'))['total'] or 0
-        
-        suggested = int(math.ceil((float(previous_sales) * 1.10) / 1000.0) * 1000)
-        if suggested < 10000:
+        if float(previous_sales) > 0:
+            suggested = max(1000, int(math.ceil((float(previous_sales) * 1.10) / 1000.0) * 1000))
+        else:
             suggested = 10000
+
+        if prev_start_date.year == prev_end_date.year:
+            prev_period_label = f"{prev_start_date.strftime('%d %b')} – {prev_end_date.strftime('%d %b %Y')}"
+        else:
+            prev_period_label = f"{prev_start_date.strftime('%d %b %Y')} – {prev_end_date.strftime('%d %b %Y')}"
             
         return JsonResponse({
             'success': True,
             'branch_id': branch.id,
-            'month': month_str,
+            'start_date': start_date.strftime('%Y-%m-%d'),
+            'end_date': end_date.strftime('%Y-%m-%d'),
+            'duration_days': duration_days,
+            'prev_period_label': prev_period_label,
             'previous_sales': int(previous_sales),
-            'suggested_sales': suggested
+            'suggested_sales': suggested,
         })
-    except ValueError:
-        return JsonResponse({'success': False, 'error': 'Invalid format.'}, status=400)
+    except ValueError as ve:
+        return JsonResponse({'success': False, 'error': str(ve) or 'Invalid date format.'}, status=400)
 
 
 # --- STAFF CRUD VIEWS ---
@@ -876,7 +998,7 @@ def toggle_product_rights(request, staff_id):
             has_product_rights = data.get('has_product_rights')
             if isinstance(has_product_rights, bool):
                 staff.has_product_rights = has_product_rights
-                staff.save()
+                staff.save(update_fields=['has_product_rights'])
                 return JsonResponse({'status': 'success', 'has_product_rights': staff.has_product_rights})
         except Exception as e:
             return JsonResponse({'error': str(e)}, status=400)
@@ -885,8 +1007,9 @@ def toggle_product_rights(request, staff_id):
 
 @login_required
 def toggle_bill_edit_rights(request, staff_id):
-    """AJAX endpoint to toggle a staff member's bill edit rights.
+    """AJAX endpoint to toggle a staff member's bill edit rights (and optionally product rights together).
     Expects a POST request with a JSON payload containing `has_bill_edit_rights` boolean.
+    When `sync_product_rights` is true, updates both `has_bill_edit_rights` and `has_product_rights` together.
     Only owners can perform this action.
     """
     if not request.user.is_owner():
@@ -896,10 +1019,19 @@ def toggle_bill_edit_rights(request, staff_id):
         try:
             data = json.loads(request.body)
             has_bill_edit_rights = data.get('has_bill_edit_rights')
+            sync_product_rights = bool(data.get('sync_product_rights', False))
             if isinstance(has_bill_edit_rights, bool):
                 staff.has_bill_edit_rights = has_bill_edit_rights
-                staff.save()
-                return JsonResponse({'status': 'success', 'has_bill_edit_rights': staff.has_bill_edit_rights})
+                update_fields = ['has_bill_edit_rights']
+                if sync_product_rights:
+                    staff.has_product_rights = has_bill_edit_rights
+                    update_fields.append('has_product_rights')
+                staff.save(update_fields=update_fields)
+                return JsonResponse({
+                    'status': 'success',
+                    'has_bill_edit_rights': staff.has_bill_edit_rights,
+                    'has_product_rights': staff.has_product_rights,
+                })
         except Exception as e:
             return JsonResponse({'error': str(e)}, status=400)
     return JsonResponse({'error': 'Invalid request.'}, status=400)
@@ -919,7 +1051,7 @@ def toggle_pos_access(request, staff_id):
             has_pos_access = data.get('has_pos_access')
             if isinstance(has_pos_access, bool):
                 staff.has_pos_access = has_pos_access
-                staff.save()
+                staff.save(update_fields=['has_pos_access'])
                 return JsonResponse({'status': 'success', 'has_pos_access': staff.has_pos_access})
         except Exception as e:
             return JsonResponse({'error': str(e)}, status=400)
@@ -940,7 +1072,7 @@ def toggle_attendance_access(request, staff_id):
             has_attendance_access = data.get('has_attendance_access')
             if isinstance(has_attendance_access, bool):
                 staff.has_attendance_access = has_attendance_access
-                staff.save()
+                staff.save(update_fields=['has_attendance_access'])
                 return JsonResponse({'status': 'success', 'has_attendance_access': staff.has_attendance_access})
         except Exception as e:
             return JsonResponse({'error': str(e)}, status=400)
@@ -1078,6 +1210,41 @@ def export_dashboard_sales_csv(request):
     return response
 
 
+def _get_all_branches_role_codes(custom_roles=None):
+    """Return set of role codes that have global All-Branches access (head-office / admin roles)."""
+    codes = {'owner', 'admin', 'regional_manager'}
+    if custom_roles is not None:
+        codes.update(r.code for r in custom_roles if getattr(r, 'has_all_branches_access', False))
+        return codes
+    try:
+        codes.update(
+            CustomRole.objects.filter(has_all_branches_access=True).values_list('code', flat=True)
+        )
+    except Exception:
+        pass
+    return codes
+
+
+def _get_branch_staff_counts(branch_ids=None, global_roles=None):
+    """
+    Return {branch_id: count} of active branch-assigned staff for each branch (shared by Dashboard, UI & CSV).
+    Excludes superusers and global All-Branches roles (owner, admin, regional_manager, and custom roles
+    with has_all_branches_access=True) so head-office/global users do not add +1 to every branch.
+    """
+    if global_roles is None:
+        global_roles = _get_all_branches_role_codes()
+    qs = User.branches.through.objects.filter(
+        user__is_active=True,
+        user__is_superuser=False,
+    ).exclude(user__role__in=global_roles)
+    if branch_ids is not None:
+        qs = qs.filter(branch_id__in=branch_ids)
+    return {
+        row['branch_id']: row['cnt']
+        for row in qs.values('branch_id').annotate(cnt=Count('user_id'))
+    }
+
+
 @login_required
 def export_branches_csv(request):
     if not request.user.is_owner():
@@ -1088,42 +1255,103 @@ def export_branches_csv(request):
     
     writer = csv.writer(response)
     writer.writerow([
-        'Branch ID / Code', 'Branch Name', 'Location', 'Contact Number', 
-        'Invoice Prefix', 'Sales Staff Count', 'Current Stock (Qty)', 'Products Count'
+        'Code / ID', 'Branch Name', 'Location', 'Contact',
+        'Prefix', 'Staff Count', 'Sales Goal Period',
+        'Sales Goal (Rs)', 'Achieved Sales (Rs)', 'Goal Progress (%)'
     ])
     
-    from core.models import Branch, ProductRegistry
-    from django.db.models import Count, Sum
+    from core.models import Branch
     
-    branches = Branch.objects.annotate(
-        active_staff_count=Count('assigned_users', filter=models.Q(assigned_users__role__in=['sales_staff', 'assistant_manager']))
-    ).order_by('code', 'id')
-
-    stock_by_branch_data = ProductRegistry.objects.values('branch_id').annotate(
-        total_stock=Sum('stock_quantity'),
-        product_count=Count('product_id', distinct=True)
-    )
-    stock_dict = {item['branch_id']: item for item in stock_by_branch_data}
+    branches = list(Branch.objects.all().order_by('code', 'id'))
+    branch_staff_counts = _get_branch_staff_counts()
+    goal_progress_map = _get_branch_goals_progress_map([b.id for b in branches])
     
     for b in branches:
-        s_info = stock_dict.get(b.id, {})
+        staff_cnt = branch_staff_counts.get(b.id, 0)
+        gp = goal_progress_map.get(b.id)
+        if gp and gp['target'] > 0:
+            goal_period = gp['period_label']
+            goal_target = gp['target']
+            goal_sales = gp['sales']
+            goal_pct = f"{gp['percent_exact']}%"
+        else:
+            goal_period = 'Not Set'
+            goal_target = 0
+            goal_sales = 0
+            goal_pct = '0%'
         writer.writerow([
             b.code or b.id,
             b.name,
-            b.location,
+            b.location or '-',
             b.contact_number or '-',
-            b.invoice_prefix,
-            f"{b.active_staff_count} staff",
-            int(s_info.get('total_stock') or 0),
-            int(s_info.get('product_count') or 0)
+            b.invoice_prefix or '-',
+            f"{staff_cnt} staff",
+            goal_period,
+            goal_target,
+            goal_sales,
+            goal_pct,
         ])
         
     return response
 
 
+def _get_filtered_staff_queryset(request, global_roles=None):
+    """
+    Shared staff filter used by both Team Management UI (branch_staff_management)
+    and Staff Export CSV (export_staff_csv) so UI & CSV always match 100%.
+    """
+    staff_search = request.GET.get('staff_search', '').strip()
+    branch_filter = request.GET.get('branch_filter', 'all').strip() or 'all'
+    role_filter = request.GET.get('role_filter', 'all').strip() or 'all'
+    status_filter = request.GET.get('status_filter', 'active').strip() or 'active'
+
+    qs = User.objects.all().select_related('active_branch').prefetch_related('branches')
+    if status_filter == 'active':
+        qs = qs.filter(is_active=True)
+    elif status_filter == 'inactive':
+        qs = qs.filter(is_active=False)
+
+    if staff_search:
+        qs = qs.filter(
+            Q(username__icontains=staff_search) |
+            Q(first_name__icontains=staff_search) |
+            Q(last_name__icontains=staff_search) |
+            Q(employee_id__icontains=staff_search)
+        )
+
+    if branch_filter and branch_filter != 'all':
+        if global_roles is None:
+            global_roles = _get_all_branches_role_codes()
+        b_id = branch_filter.replace('branch-', '')
+        if role_filter != 'all' and role_filter in global_roles:
+            # Explicit filter for a global All-Branches role (e.g. Branch + Admin): include global admins
+            qs = qs.filter(
+                Q(branches__id=b_id)
+                | Q(active_branch__id=b_id)
+                | Q(is_superuser=True)
+                | Q(role__in=global_roles)
+            ).distinct()
+        else:
+            # Specific branch filter: show ONLY staff assigned to that branch (exclude global All-Branches roles)
+            qs = qs.filter(
+                Q(branches__id=b_id) | Q(active_branch__id=b_id)
+            ).filter(is_superuser=False).exclude(role__in=global_roles).distinct()
+
+    if role_filter and role_filter != 'all':
+        qs = qs.filter(role=role_filter)
+
+    qs = qs.order_by('-is_active', 'employee_id', 'username')
+    return qs, {
+        'staff_search': staff_search,
+        'branch_filter': branch_filter,
+        'role_filter': role_filter,
+        'status_filter': status_filter,
+    }
+
+
 @login_required
 def export_staff_csv(request):
-    if not request.user.is_owner():
+    if not (request.user.is_owner() or request.user.is_regional_manager):
         return HttpResponse("Unauthorized", status=403)
         
     response = HttpResponse(content_type='text/csv')
@@ -1138,14 +1366,17 @@ def export_staff_csv(request):
     
     from core.models import Branch
     total_branches_count = Branch.objects.count()
-    staff_qs = User.objects.all().prefetch_related('branches').order_by('employee_id', 'username')
+    staff_qs, _ = _get_filtered_staff_queryset(request)
     
     for s in staff_qs:
-        assigned_count = s.branches.count()
+        assigned_branches = list(s.branches.all())
+        assigned_count = len(assigned_branches)
         if getattr(s, 'has_all_branches', False) or s.is_owner() or s.role in ['owner', 'admin', 'regional_manager'] or getattr(s, 'dashboard_access', '') in ['owner', 'regional_manager'] or (total_branches_count > 0 and assigned_count >= total_branches_count):
             branches_str = "All Branches"
         elif assigned_count > 0:
-            branches_str = ", ".join([b.name for b in s.branches.all()])
+            branches_str = ", ".join([b.name for b in assigned_branches])
+        elif s.active_branch:
+            branches_str = s.active_branch.name
         else:
             branches_str = "-"
             
@@ -1202,7 +1433,6 @@ def get_staff_online_status(request):
         })
         
     staff_qs = User.objects.filter(is_active=True).select_related('active_branch').prefetch_related('branches')
-    total_branches_count = Branch.objects.count()
     
     details = []
     for staff in staff_qs:
@@ -1212,10 +1442,9 @@ def get_staff_online_status(request):
             branches_str = 'All Branches'
         elif staff.active_branch:
             branches_str = staff.active_branch.name
-        elif staff.branches.exists():
-            branches_str = staff.branches.first().name
         else:
-            branches_str = 'None'
+            prefetched_branches = list(staff.branches.all())
+            branches_str = prefetched_branches[0].name if prefetched_branches else 'None'
         
         details.append({
             'id': staff.id,
@@ -1244,7 +1473,10 @@ def portal_choice(request):
 @login_required
 def billing_redirect(request):
     """Redirect to the appropriate POS/Billing dashboard depending on role."""
-    if request.user.is_owner() or request.user.role == 'regional_manager':
+    if not request.user.can_access_pos:
+        messages.error(request, "You do not have permission to access the Billing & POS portal.")
+        return redirect('portal_choice')
+    if request.user.is_owner() or request.user.is_regional_manager:
         return redirect('owner_dashboard')
     elif request.user.is_manager():
         return redirect('manager_dashboard')
@@ -1256,14 +1488,14 @@ def billing_redirect(request):
 def select_portal(request, portal_name):
     """Set the active portal in user session and redirect appropriately."""
     if portal_name == 'attendance':
-        if not request.user.is_owner() and not request.user.has_attendance_access:
+        if not request.user.can_access_attendance:
             from django.contrib import messages
             messages.error(request, "You do not have permission to access the HR & Attendance portal.")
             return redirect('portal_choice')
         request.session['active_portal'] = portal_name
         return redirect('attendance:dashboard')
     elif portal_name == 'billing':
-        if not request.user.is_owner() and not request.user.is_manager() and not request.user.has_pos_access:
+        if not request.user.can_access_pos:
             from django.contrib import messages
             messages.error(request, "You do not have permission to access the Billing & POS portal.")
             return redirect('portal_choice')
@@ -1275,63 +1507,77 @@ def select_portal(request, portal_name):
 @login_required
 def branch_staff_management(request):
     """Manage branches and sales staff."""
-    if not (request.user.is_owner() or request.user.role == 'regional_manager'):
+    if not (request.user.is_owner() or request.user.is_regional_manager):
         messages.error(request, "Permission denied.")
         return redirect('dashboard')
     
     active_tab = request.GET.get('tab', 'branches')
-    if request.user.role == 'regional_manager':
+    if active_tab == 'overview':
+        active_tab = 'branches'
+    if request.user.is_regional_manager and not request.user.is_owner():
         active_tab = 'staff'
         
     if active_tab not in ['branches', 'staff']:
         active_tab = 'branches'
     
     from django.db.models import Count, Sum, Q, F
-    from django.db.models.functions import Coalesce
-    from django.db.models import OuterRef, Subquery
-    from core.models import Branch, Product, ProductRegistry
-    from billing.models import Bill, BillItem
-    from users.models import User
-    import datetime
+    from core.models import Branch
+    from users.models import User, RoleShiftPolicy
     
-    today = timezone.now().date()
-    
+    custom_roles = list(CustomRole.objects.all())
+    global_roles = _get_all_branches_role_codes(custom_roles=custom_roles)
+    overview_stats = {}
     if active_tab == 'branches':
-        # Single fast GROUP BY instead of 55x correlated subquery
-        branch_staff_counts = {
-            row['branches']: row['cnt']
-            for row in User.objects.values('branches').annotate(cnt=Count('id'))
-            if row['branches'] is not None
-        }
+        # Single fast GROUP BY matching export_branches_csv & OwnerDashboardView
+        branch_staff_counts = _get_branch_staff_counts(global_roles=global_roles)
         branches_list = list(Branch.objects.all().order_by('code', 'id'))
         if request.user.is_superuser or request.user.has_all_branches or request.user.is_owner():
             request.user._accessible_branches_list_cache = branches_list
         
-        current_month_start = today.replace(day=1)
-        import calendar
-        current_month_start_dt = timezone.make_aware(datetime.datetime(today.year, today.month, 1, 0, 0, 0))
-        _, last_day = calendar.monthrange(today.year, today.month)
-        current_month_end_dt = timezone.make_aware(datetime.datetime(today.year, today.month, last_day, 23, 59, 59))
-        
-        from billing.models import BranchGoal
-        goals_dict = dict(BranchGoal.objects.filter(month=current_month_start).values_list('branch_id', 'target_sales'))
-        monthly_sales_dict = {
-            row['branch']: row['total']
-            for row in Bill.objects.filter(created_at__range=(current_month_start_dt, current_month_end_dt))
-            .values('branch')
-            .annotate(total=Sum('total_amount'))
-        }
+        goal_progress_map = _get_branch_goals_progress_map([b.id for b in branches_list])
         
         for b in branches_list:
             b.active_staff_count = branch_staff_counts.get(b.id, 0)
-            b.current_goal = int(goals_dict.get(b.id, 0))
-            b.current_month_sales = int(monthly_sales_dict.get(b.id, 0))
-            if b.current_goal > 0:
-                b.current_goal_percent = min(100, int((b.current_month_sales * 100) / b.current_goal))
-                b.current_goal_percent_exact = round((b.current_month_sales * 100) / b.current_goal, 1)
+            gp = goal_progress_map.get(b.id)
+            if gp:
+                b.current_goal = gp['target']
+                b.current_month_sales = gp['sales']
+                b.current_goal_percent = gp['percent']
+                b.current_goal_percent_exact = gp['percent_exact']
+                b.current_goal_period = gp['period_label']
+                b.current_goal_start_iso = gp['start_date'].strftime('%Y-%m-%d')
+                b.current_goal_end_iso = gp['end_date'].strftime('%Y-%m-%d')
+                b.current_goal_is_upcoming = gp['is_upcoming']
             else:
+                b.current_goal = 0
+                b.current_month_sales = 0
                 b.current_goal_percent = 0
                 b.current_goal_percent_exact = 0
+                b.current_goal_period = ''
+                b.current_goal_start_iso = ''
+                b.current_goal_end_iso = ''
+                b.current_goal_is_upcoming = False
+
+        staff_agg = User.objects.aggregate(
+            active_cnt=Count('id', filter=Q(is_active=True)),
+            inactive_cnt=Count('id', filter=Q(is_active=False)),
+        )
+        goals_set_cnt = sum(1 for b in branches_list if b.current_goal > 0)
+        goals_achieved_cnt = sum(1 for b in branches_list if b.current_goal > 0 and b.current_goal_percent >= 100)
+        total_goal_target = sum(b.current_goal for b in branches_list if b.current_goal > 0)
+        total_goal_sales = sum(b.current_month_sales for b in branches_list if b.current_goal > 0)
+        overall_goal_pct = round((total_goal_sales * 100) / total_goal_target, 1) if total_goal_target > 0 else 0
+        overview_stats = {
+            'total_branches': len(branches_list),
+            'active_staff': staff_agg['active_cnt'] or 0,
+            'inactive_staff': staff_agg['inactive_cnt'] or 0,
+            'goals_set_count': goals_set_cnt,
+            'goals_achieved_count': goals_achieved_cnt,
+            'total_goal_target': total_goal_target,
+            'total_goal_sales': total_goal_sales,
+            'overall_goal_pct': overall_goal_pct,
+            'total_roles': max(len(User.ROLE_CHOICES), RoleShiftPolicy.objects.count()),
+        }
                 
         branch_search = request.GET.get('branch_search', '').strip()
         if branch_search:
@@ -1360,32 +1606,12 @@ def branch_staff_management(request):
         branches_by_code_list = branches_list
         branch_search = ''
         
-        staff_search = request.GET.get('staff_search', '').strip()
-        branch_filter = request.GET.get('branch_filter', 'all').strip()
-        role_filter = request.GET.get('role_filter', 'all').strip()
-        status_filter = request.GET.get('status_filter', 'active').strip()
         page_number = request.GET.get('page', 1)
-        
-        qs = User.objects.all().select_related('active_branch').prefetch_related('branches')
-        if status_filter == 'active':
-            qs = qs.filter(is_active=True)
-        elif status_filter == 'inactive':
-            qs = qs.filter(is_active=False)
-
-        if staff_search:
-            qs = qs.filter(
-                Q(username__icontains=staff_search) |
-                Q(first_name__icontains=staff_search) |
-                Q(last_name__icontains=staff_search) |
-                Q(employee_id__icontains=staff_search)
-            )
-        if branch_filter and branch_filter != 'all':
-            b_id = branch_filter.replace('branch-', '')
-            qs = qs.filter(Q(branches__id=b_id) | Q(active_branch__id=b_id)).distinct()
-        if role_filter and role_filter != 'all':
-            qs = qs.filter(role=role_filter)
-            
-        qs = qs.order_by('-is_active', 'employee_id', 'username')
+        qs, filter_vals = _get_filtered_staff_queryset(request, global_roles=global_roles)
+        staff_search = filter_vals['staff_search']
+        branch_filter = filter_vals['branch_filter']
+        role_filter = filter_vals['role_filter']
+        status_filter = filter_vals['status_filter']
         
         from django.core.paginator import Paginator
         paginator = Paginator(qs, 10)
@@ -1397,7 +1623,6 @@ def branch_staff_management(request):
             s.assigned_branches = list(s.branches.all())
             s.branch_ids_str = ','.join(str(b.id) for b in s.assigned_branches)
         
-    custom_roles = list(CustomRole.objects.all())
     role_policies = []
 
     from users.forms import BranchForm, StaffForm
@@ -1421,6 +1646,7 @@ def branch_staff_management(request):
         'branch_form': branch_form,
         'staff_form': staff_form,
         'active_tab': active_tab,
+        'overview_stats': overview_stats,
     }
     return render(request, 'dashboards/management.html', context)
 
@@ -1428,23 +1654,27 @@ def branch_staff_management(request):
 @login_required
 def role_shift_policy_list(request):
     """Dedicated page to manage Role Shift, Week Off Policies & Custom Role Rights."""
-    if not (request.user.is_owner() or request.user.role == 'regional_manager'):
+    if not (request.user.is_owner() or request.user.is_regional_manager):
         messages.error(request, "Permission denied.")
         return redirect('dashboard')
     
     from users.models import RoleShiftPolicy, CustomRole
     standard_roles = ['owner', 'regional_manager', 'general_manager', 'manager', 'assistant_manager', 'sales_staff']
-    custom_role_codes = set(CustomRole.objects.values_list('code', flat=True))
+    custom_roles_list = list(CustomRole.objects.all())
+    custom_role_codes = {cr.code for cr in custom_roles_list}
     valid_codes = set(standard_roles) | custom_role_codes
     RoleShiftPolicy.objects.exclude(role__in=valid_codes).delete()
     
+    existing_policy_roles = set(RoleShiftPolicy.objects.values_list('role', flat=True))
     for rcode in standard_roles:
-        RoleShiftPolicy.get_policy_for_role(rcode)
-    for crole in CustomRole.objects.all():
-        RoleShiftPolicy.get_policy_for_role(crole.code)
+        if rcode not in existing_policy_roles:
+            RoleShiftPolicy.get_policy_for_role(rcode)
+    for crole in custom_roles_list:
+        if crole.code not in existing_policy_roles:
+            RoleShiftPolicy.get_policy_for_role(crole.code)
         
     role_policies = list(RoleShiftPolicy.objects.all().order_by('id'))
-    custom_roles_map = {cr.code: cr for cr in CustomRole.objects.all()}
+    custom_roles_map = {cr.code: cr for cr in custom_roles_list}
     for policy in role_policies:
         policy.custom_role = custom_roles_map.get(policy.role)
     
@@ -1458,7 +1688,7 @@ def role_shift_policy_list(request):
 @login_required
 def update_role_shift_policy(request):
     """AJAX / POST endpoint to update RoleShiftPolicy settings and CustomRole rights."""
-    if not (request.user.is_owner() or request.user.role == 'regional_manager'):
+    if not (request.user.is_owner() or request.user.is_regional_manager):
         if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.POST.get('ajax') == 'true':
             return JsonResponse({'success': False, 'message': 'Permission denied.'})
         messages.error(request, 'Permission denied.')

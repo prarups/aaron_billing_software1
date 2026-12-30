@@ -1068,4 +1068,493 @@ class RegionalManagerSalesReportBranchFilterTests(TestCase):
         self.assertIsNone(self.rm.active_branch)
 
 
+class RolePosAndBillEditRightsEnforcementTestCase(TestCase):
+    """Regression tests ensuring CustomRole POS Access & Bill Edit Rights toggles are strictly enforced."""
+
+    def setUp(self):
+        from users.models import CustomRole, RoleShiftPolicy
+
+        self.branch = Branch.objects.create(name="KCL Branch", code=20001, invoice_prefix="KCL-1")
+        self.owner = User.objects.create_user(
+            username="sys_owner_perm",
+            password="password123",
+            role="owner",
+            is_staff=True,
+            active_branch=self.branch,
+        )
+        self.custom_role = CustomRole.objects.create(
+            name="reginal maneger",
+            code="reginal_maneger",
+            dashboard_access="owner",
+            has_pos_access=True,
+            has_attendance_access=True,
+            has_all_branches_access=True,
+            has_product_rights=False,
+            has_bill_edit_rights=True,
+        )
+        self.policy = RoleShiftPolicy.get_policy_for_role(self.custom_role.code)
+
+        self.rm_user = User.objects.create_user(
+            username="rm_test_staff",
+            password="password123",
+            role=self.custom_role.code,
+            active_branch=self.branch,
+        )
+        self.rm_user.branches.add(self.branch)
+
+        self.product = Product.objects.create(
+            name="Test Polo",
+            barcode="POLO99",
+            price=Decimal("400"),
+            branch=self.branch,
+        )
+        ProductRegistry.objects.create(product=self.product, branch=self.branch, stock_quantity=25)
+
+        self.existing_bill = Bill.objects.create(
+            branch=self.branch,
+            staff=self.owner,
+            customer_name="Existing Customer",
+            customer_phone="9876543210",
+            total_amount=400,
+            payment_method="cash",
+            cash_amount=400,
+            online_amount=0,
+        )
+        BillItem.objects.create(
+            bill=self.existing_bill,
+            product=self.product,
+            quantity=1,
+            unit_price=400,
+            subtotal=Decimal("400"),
+        )
+
+    def _update_role_toggles(self, *, pos_access, bill_edit, dashboard_access="owner"):
+        self.client.force_login(self.owner)
+        payload = {
+            "policy_id": self.policy.id,
+            "shift_start_time": "09:00:00",
+            "shift_end_time": "17:00:00",
+            "monthly_off_count": 4,
+            "dashboard_access": dashboard_access,
+            "has_attendance_access": "on",
+            "has_all_branches_access": "on",
+        }
+        if pos_access:
+            payload["has_pos_access"] = "on"
+        if bill_edit:
+            payload["has_bill_edit_rights"] = "on"
+        res = self.client.post(reverse("update_role_shift_policy"), payload)
+        self.assertEqual(res.status_code, 302)
+
+    def test_disabling_pos_and_bill_edit_blocks_custom_role_completely(self):
+        import json
+        # Step 1-2: Disable both POS Access and Bill Edit Rights on the custom role
+        self._update_role_toggles(pos_access=False, bill_edit=False, dashboard_access="owner")
+        self.rm_user.refresh_from_db()
+        self.assertFalse(self.rm_user.can_access_pos)
+        self.assertFalse(self.rm_user.can_edit_bills)
+
+        # Step 3: Log in as staff member assigned to that role
+        self.client.force_login(self.rm_user)
+
+        # Portal choice hides Billing & POS card
+        portal_res = self.client.get(reverse("portal_choice"))
+        self.assertEqual(portal_res.status_code, 200)
+        self.assertNotContains(portal_res, reverse("select_portal", args=["billing"]))
+
+        # Portal entry & billing_redirect block access
+        self.assertRedirects(
+            self.client.get(reverse("select_portal", args=["billing"])),
+            reverse("portal_choice"),
+        )
+        self.assertRedirects(
+            self.client.get(reverse("billing_redirect")),
+            reverse("portal_choice"),
+        )
+
+        # Step 4: Cannot open POS or create a new bill
+        self.assertRedirects(
+            self.client.get(reverse("pos_index")),
+            reverse("portal_choice"),
+        )
+        self.assertEqual(self.client.get(reverse("search_products"), {"q": "Polo"}).status_code, 403)
+        self.assertEqual(self.client.get(reverse("get_product_by_barcode"), {"barcode": "POLO99"}).status_code, 403)
+
+        bills_before = Bill.objects.count()
+        create_res = self.client.post(
+            reverse("process_bill"),
+            data=json.dumps({
+                "items": [{"id": self.product.id, "quantity": 1}],
+                "customer_name": "Blocked New",
+                "customer_phone": "9999999999",
+                "payment_method": "cash",
+                "cash_amount": 400,
+                "online_amount": 0,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(create_res.status_code, 403)
+        self.assertEqual(Bill.objects.count(), bills_before)
+
+        # Step 5: Cannot see Edit button or edit existing bill (even same-day with ?from_pos=true)
+        list_res = self.client.get(reverse("owner_bill_list"))
+        self.assertEqual(list_res.status_code, 200)
+        self.assertNotContains(list_res, reverse("edit_bill_back", args=[self.existing_bill.id]))
+
+        detail_res = self.client.get(reverse("bill_detail", args=[self.existing_bill.id]))
+        self.assertEqual(detail_res.status_code, 200)
+        self.assertFalse(detail_res.context["allow_edit"])
+
+        self.assertEqual(
+            self.client.get(reverse("edit_bill_back", args=[self.existing_bill.id])).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get(f"{reverse('edit_bill_back', args=[self.existing_bill.id])}?from_pos=true").status_code,
+            403,
+        )
+
+        edit_res = self.client.post(
+            reverse("process_bill"),
+            data=json.dumps({
+                "editing_bill_id": self.existing_bill.id,
+                "items": [{"id": self.product.id, "quantity": 2}],
+                "customer_name": "Tampered",
+                "customer_phone": "9876543210",
+                "payment_method": "cash",
+                "cash_amount": 800,
+                "online_amount": 0,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(edit_res.status_code, 403)
+        self.existing_bill.refresh_from_db()
+        self.assertEqual(self.existing_bill.customer_name, "Existing Customer")
+
+    def test_enabling_pos_only_allows_new_bill_but_still_blocks_bill_edit(self):
+        import json
+        self._update_role_toggles(pos_access=True, bill_edit=False, dashboard_access="regional_manager")
+        self.rm_user.refresh_from_db()
+        self.assertTrue(self.rm_user.can_access_pos)
+        self.assertFalse(self.rm_user.can_edit_bills)
+
+        self.client.force_login(self.rm_user)
+
+        # Can open POS and generate a new bill
+        self.assertEqual(self.client.get(reverse("pos_index")).status_code, 200)
+        create_res = self.client.post(
+            reverse("process_bill"),
+            data=json.dumps({
+                "items": [{"id": self.product.id, "quantity": 1}],
+                "customer_name": "Allowed New",
+                "customer_phone": "9999999999",
+                "payment_method": "cash",
+                "cash_amount": 400,
+                "online_amount": 0,
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(create_res.status_code, 200)
+
+        # Still cannot edit an existing bill
+        list_res = self.client.get(reverse("owner_bill_list"))
+        self.assertNotContains(list_res, reverse("edit_bill_back", args=[self.existing_bill.id]))
+        self.assertEqual(
+            self.client.get(reverse("edit_bill_back", args=[self.existing_bill.id])).status_code,
+            403,
+        )
+
+        # Re-enabling Bill Edit Rights immediately restores editing (cache invalidated cleanly)
+        self._update_role_toggles(pos_access=True, bill_edit=True, dashboard_access="regional_manager")
+        self.client.force_login(self.rm_user)
+        self.assertEqual(
+            self.client.get(reverse("edit_bill_back", args=[self.existing_bill.id])).status_code,
+            302,
+        )
+
+    def test_builtin_manager_bill_edit_toggle_grants_and_revokes_edit_access(self):
+        import json
+        manager = User.objects.create_user(
+            username="branch_mgr_toggle_test",
+            password="password123",
+            role="manager",
+            active_branch=self.branch,
+            has_pos_access=True,
+            has_bill_edit_rights=False,
+        )
+        manager.branches.add(self.branch)
+
+        # 1. With Bill Edit OFF: Manager cannot see Edit button or edit existing bill
+        self.client.force_login(manager)
+        list_res = self.client.get(reverse("owner_bill_list"))
+        self.assertNotContains(list_res, reverse("edit_bill_back", args=[self.existing_bill.id]))
+        self.assertEqual(
+            self.client.get(reverse("edit_bill_back", args=[self.existing_bill.id])).status_code,
+            403,
+        )
+
+        # 2. Owner sees Edit toggle for Manager in Staff tab, but NOT for Sales Staff
+        sales_staff = User.objects.create_user(
+            username="sales_staff_no_edit_toggle",
+            password="password123",
+            role="sales_staff",
+            active_branch=self.branch,
+            has_pos_access=True,
+        )
+        sales_staff.branches.add(self.branch)
+        self.assertFalse(sales_staff.can_edit_bills)
+
+        self.client.force_login(self.owner)
+        staff_page = self.client.get(f"{reverse('branch_staff_management')}?tab=staff")
+        self.assertEqual(staff_page.status_code, 200)
+        self.assertContains(staff_page, f'id="billEditSwitch{manager.id}"')
+        self.assertNotContains(staff_page, f'id="billEditSwitch{sales_staff.id}"')
+
+        toggle_on = self.client.post(
+            reverse("toggle_bill_edit_rights", args=[manager.id]),
+            data=json.dumps({"has_bill_edit_rights": True, "sync_product_rights": True}),
+            content_type="application/json",
+        )
+        self.assertEqual(toggle_on.status_code, 200)
+        self.assertTrue(toggle_on.json()["has_bill_edit_rights"])
+        self.assertTrue(toggle_on.json()["has_product_rights"])
+
+        # 3. Manager can now see Edit button, edit existing bill, AND access Product Create
+        self.client.force_login(manager)
+        list_res_on = self.client.get(reverse("owner_bill_list"))
+        self.assertContains(list_res_on, reverse("edit_bill_back", args=[self.existing_bill.id]))
+        self.assertEqual(
+            self.client.get(reverse("edit_bill_back", args=[self.existing_bill.id])).status_code,
+            302,
+        )
+        self.assertEqual(self.client.get(reverse("product_create")).status_code, 200)
+
+        # 4. Owner toggles single Edit switch OFF -> BOTH bill edit & product rights immediately revoked
+        self.client.force_login(self.owner)
+        toggle_off = self.client.post(
+            reverse("toggle_bill_edit_rights", args=[manager.id]),
+            data=json.dumps({"has_bill_edit_rights": False, "sync_product_rights": True}),
+            content_type="application/json",
+        )
+        self.assertEqual(toggle_off.status_code, 200)
+        self.assertFalse(toggle_off.json()["has_bill_edit_rights"])
+        self.assertFalse(toggle_off.json()["has_product_rights"])
+
+        self.client.force_login(manager)
+        self.assertEqual(
+            self.client.get(reverse("edit_bill_back", args=[self.existing_bill.id])).status_code,
+            403,
+        )
+        self.assertRedirects(self.client.get(reverse("product_create")), reverse("product_list"))
+
+    def test_custom_regional_manager_sees_all_three_portal_cards_and_management(self):
+        # Configure custom role with Regional Manager Dashboard + all 5 access rights enabled
+        self._update_role_toggles(pos_access=True, bill_edit=True, dashboard_access="regional_manager")
+        self.rm_user.refresh_from_db()
+        self.assertTrue(self.rm_user.is_regional_manager)
+        self.assertTrue(self.rm_user.can_access_pos)
+        self.assertTrue(self.rm_user.can_access_attendance)
+
+        self.client.force_login(self.rm_user)
+
+        # All 3 portal cards must appear on portal selection screen
+        portal_res = self.client.get(reverse("portal_choice"))
+        self.assertEqual(portal_res.status_code, 200)
+        self.assertContains(portal_res, reverse("branch_staff_management"))
+        self.assertContains(portal_res, "Enter Management")
+        self.assertContains(portal_res, reverse("select_portal", args=["billing"]))
+        self.assertContains(portal_res, reverse("select_portal", args=["attendance"]))
+
+        # Can actually open Branch & Staff Management portal (defaults to Staff tab for Regional Manager)
+        mgmt_res = self.client.get(reverse("branch_staff_management"))
+        self.assertEqual(mgmt_res.status_code, 200)
+        self.assertEqual(mgmt_res.context["active_tab"], "staff")
+
+        # Can open Billing & POS (redirects to owner_dashboard multi-branch view)
+        self.assertRedirects(
+            self.client.get(reverse("billing_redirect")),
+            reverse("owner_dashboard"),
+        )
+
+
+class SalesAnalyticsTestCase(TestCase):
+    """Tests for strictly System Admin-only Sales Analytics & Smart Suggestions page."""
+
+    def setUp(self):
+        from users.models import CustomRole
+
+        self.branch_a = Branch.objects.create(name="Nellore Main", code=40001, invoice_prefix="NM")
+        self.branch_b = Branch.objects.create(name="Guntur Hub", code=40002, invoice_prefix="GH")
+
+        self.owner = User.objects.create_user(
+            username="analytics_owner", password="password123", role="owner", is_staff=True, active_branch=self.branch_a
+        )
+        self.rm = User.objects.create_user(
+            username="analytics_rm", password="password123", role="regional_manager", active_branch=self.branch_a
+        )
+        self.custom_owner_role = CustomRole.objects.create(
+            name="Analytics Exec", code="analytics_exec", dashboard_access="owner",
+            has_pos_access=True, has_attendance_access=True, has_all_branches_access=True,
+        )
+        self.custom_owner = User.objects.create_user(
+            username="analytics_custom_owner", password="password123", role=self.custom_owner_role.code, active_branch=self.branch_a
+        )
+        self.staff = User.objects.create_user(
+            username="analytics_staff", password="password123", role="sales_staff", active_branch=self.branch_a
+        )
+
+        self.fast_prod = Product.objects.create(name="Fast Cotton Shirt", barcode="FAST01", price=Decimal("500"), branch=self.branch_a)
+        self.slow_prod = Product.objects.create(name="Slow Winter Jacket", barcode="SLOW01", price=Decimal("1200"), branch=self.branch_a)
+        ProductRegistry.objects.create(product=self.fast_prod, branch=self.branch_a, stock_quantity=3, low_stock_threshold=10)
+        ProductRegistry.objects.create(product=self.slow_prod, branch=self.branch_a, stock_quantity=40, low_stock_threshold=10)
+
+        bill = Bill.objects.create(
+            branch=self.branch_a,
+            staff=self.owner,
+            total_amount=2500,
+            payment_method="cash",
+            cash_amount=2500,
+            online_amount=0,
+        )
+        BillItem.objects.create(
+            bill=bill, product=self.fast_prod, quantity=5, unit_price=500, subtotal=Decimal("2500")
+        )
+
+    def test_sales_analytics_strictly_system_admin_only(self):
+        url = reverse("sales_analytics")
+        for non_admin in [self.rm, self.custom_owner, self.staff]:
+            self.client.force_login(non_admin)
+            res = self.client.get(url)
+            self.assertEqual(res.status_code, 302)
+
+        self.client.force_login(self.owner)
+        res = self.client.get(url)
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, "Sales Analytics")
+        self.assertContains(res, "salesTrendChart")
+
+    def test_sales_analytics_aggregations_filters_and_smart_suggestions(self):
+        import json
+
+        self.client.force_login(self.owner)
+        res = self.client.get(reverse("sales_analytics"), {"preset": "week", "group_by": "daily"})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.context["total_sales"], 2500.0)
+        self.assertEqual(res.context["total_bills"], 1)
+        self.assertEqual(res.context["total_items_sold"], 5)
+
+        chart_data = json.loads(res.context["chart_data_json"])
+        self.assertEqual(chart_data["top_products"]["by_qty"]["labels"][0], "Fast Cotton Shirt")
+        self.assertEqual(chart_data["top_products"]["by_qty"]["values"][0], 5)
+        self.assertEqual(chart_data["branches"]["labels"][0], "Nellore Main")
+
+        sug_titles = [s["title"] for s in res.context["suggestions"]]
+        self.assertTrue(any("Restock" in t for t in sug_titles))
+        self.assertTrue(any("Slow-Moving" in t for t in sug_titles))
+
+        # Branch filter to empty branch B returns 0 sales cleanly (supports both branch & branch_id)
+        res_b = self.client.get(reverse("sales_analytics"), {"preset": "monthly", "branch_id": str(self.branch_b.id)})
+        self.assertEqual(res_b.status_code, 200)
+        self.assertEqual(res_b.context["total_sales"], 0.0)
+        self.assertEqual(res_b.context["selected_branch_obj"].id, self.branch_b.id)
+
+    def test_top_products_csv_export_branch_wise_and_admin_only(self):
+        url = reverse("sales_analytics")
+        # Non-admin blocked from CSV export
+        self.client.force_login(self.rm)
+        res_blocked = self.client.get(url, {"export": "top_products_csv"})
+        self.assertEqual(res_blocked.status_code, 302)
+
+        # Admin gets UTF-8 CSV with Branch & Branch Rank columns for Excel filtering
+        self.client.force_login(self.owner)
+        res_csv = self.client.get(url, {"export": "top_products_csv", "preset": "30d", "sort": "qty"})
+        self.assertEqual(res_csv.status_code, 200)
+        self.assertIn("text/csv", res_csv["Content-Type"])
+        body = res_csv.content.decode("utf-8-sig")
+        self.assertIn("Overall Rank,Branch Rank,Branch,Product Name", body)
+        self.assertIn("Nellore Main,Fast Cotton Shirt,FAST01,N/A,500,3,5,2500,1", body)
+
+
+class ReturnNegativeQuantityValidationTestCase(TestCase):
+    def setUp(self):
+        self.branch = Branch.objects.create(name="Ret Branch", code="40001", invoice_prefix="RB")
+        self.owner = User.objects.create_user(
+            username="ret_qty_owner", password="password123", role="owner", active_branch=self.branch
+        )
+        self.prod = Product.objects.create(name="Denim Shirt", barcode="DEN01", price=Decimal("800"), branch=self.branch)
+        ProductRegistry.objects.create(product=self.prod, branch=self.branch, stock_quantity=10)
+        self.bill = Bill.objects.create(
+            branch=self.branch, staff=self.owner, total_amount=1600, payment_method="cash", cash_amount=1600, online_amount=0
+        )
+        self.bill_item = BillItem.objects.create(
+            bill=self.bill, product=self.prod, quantity=2, unit_price=800, subtotal=Decimal("1600")
+        )
+        self.client.force_login(self.owner)
+
+    def test_blocks_negative_and_zero_return_or_exchange_quantities(self):
+        import json
+        from billing.forms import ReturnCreateForm
+
+        # 1. Negative return quantity -> invalid
+        form_neg_ret = ReturnCreateForm(
+            data={
+                "invoice_id": self.bill.invoice_number,
+                "reason": "Size issue",
+                "return_items": json.dumps([{
+                    "id": self.bill_item.id,
+                    "quantity": -1,
+                    "condition": "GOOD",
+                    "action_type": "EXCHANGE",
+                    "replacement_product_id": self.prod.id,
+                    "replacement_quantity": 1,
+                }]),
+            },
+            user=self.owner,
+        )
+        self.assertFalse(form_neg_ret.is_valid())
+        self.assertIn("Return quantity must be at least 1", str(form_neg_ret.errors))
+
+        # 2. Negative exchange/replacement quantity -> invalid
+        form_neg_exch = ReturnCreateForm(
+            data={
+                "invoice_id": self.bill.invoice_number,
+                "reason": "Size issue",
+                "return_items": json.dumps([{
+                    "id": self.bill_item.id,
+                    "quantity": 1,
+                    "condition": "GOOD",
+                    "action_type": "EXCHANGE",
+                    "replacement_product_id": self.prod.id,
+                    "replacement_quantity": -2,
+                }]),
+            },
+            user=self.owner,
+        )
+        self.assertFalse(form_neg_exch.is_valid())
+        self.assertIn("Exchange / replacement quantity must be at least 1", str(form_neg_exch.errors))
+
+        # 3. Zero exchange/replacement quantity -> invalid
+        form_zero_exch = ReturnCreateForm(
+            data={
+                "invoice_id": self.bill.invoice_number,
+                "reason": "Size issue",
+                "return_items": json.dumps([{
+                    "id": self.bill_item.id,
+                    "quantity": 1,
+                    "condition": "GOOD",
+                    "action_type": "EXCHANGE",
+                    "replacement_product_id": self.prod.id,
+                    "replacement_quantity": 0,
+                }]),
+            },
+            user=self.owner,
+        )
+        self.assertFalse(form_zero_exch.is_valid())
+        self.assertIn("Exchange / replacement quantity must be at least 1", str(form_zero_exch.errors))
+
+
+
+
+
+
 

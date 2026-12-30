@@ -12,6 +12,7 @@ urlpatterns = [
     path('users/', include('users.urls')),
     path('core/', include('core.urls')),
     path('billing/', include('billing.urls')),
+    path('audit/', include('audit.urls')),
     path('attendance/', include('attendance.urls')),
     path('inventory/', include('inventory.urls')),
     path('pos/', core_views.pos_view, name='pos_view'),

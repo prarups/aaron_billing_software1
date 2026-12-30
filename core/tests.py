@@ -1612,6 +1612,171 @@ class ComboBarcodeOverlapValidationTestCase(TestCase):
         self.assertNotIn(self.product, combo2.products.all())
 
 
+class ProductNameMandatoryTestCase(TestCase):
+    def setUp(self):
+        self.branch = Branch.objects.create(name="Main Branch", code="20001", invoice_prefix="MB")
+        self.owner = User.objects.create_user(
+            username="prod_owner",
+            password="password123",
+            role="owner",
+            active_branch=self.branch,
+        )
+        self.client.force_login(self.owner)
+
+    def test_product_create_blocks_blank_or_whitespace_name(self):
+        url = reverse('product_create')
+
+        # 1. Completely blank product name -> rejected with validation error
+        res_empty = self.client.post(url, {
+            'name': '',
+            'barcode': 'NEWBC001',
+            'price': '500',
+            'initial_branch': self.branch.pk,
+            'initial_stock': '5',
+            'low_stock_threshold': '2',
+        })
+        self.assertEqual(res_empty.status_code, 200)
+        self.assertFalse(Product.objects.filter(barcode='NEWBC001').exists())
+        self.assertContains(res_empty, 'Product name is required')
+
+        # 2. Whitespace-only product name -> rejected with validation error
+        res_spaces = self.client.post(url, {
+            'name': '     ',
+            'barcode': 'NEWBC002',
+            'price': '500',
+            'initial_branch': self.branch.pk,
+            'initial_stock': '5',
+            'low_stock_threshold': '2',
+        })
+        self.assertEqual(res_spaces.status_code, 200)
+        self.assertFalse(Product.objects.filter(barcode='NEWBC002').exists())
+        self.assertContains(res_spaces, 'Product name is required')
+
+        # 3. Valid product name -> saves cleanly
+        res_ok = self.client.post(url, {
+            'name': '  Cotton Shirt  ',
+            'barcode': 'NEWBC003',
+            'price': '500',
+            'initial_branch': self.branch.pk,
+            'initial_stock': '5',
+            'low_stock_threshold': '2',
+        })
+        self.assertEqual(res_ok.status_code, 302)
+        prod = Product.objects.get(barcode='NEWBC003')
+        self.assertEqual(prod.name, 'Cotton Shirt')
+
+
+class ComboDuplicateTierValidationTestCase(TestCase):
+    def setUp(self):
+        from decimal import Decimal
+        self.branch = Branch.objects.create(name="Combo Branch", code="30001", invoice_prefix="CB")
+        self.owner = User.objects.create_user(
+            username="combo_owner",
+            password="password123",
+            role="owner",
+            active_branch=self.branch,
+        )
+        self.product = Product.objects.create(
+            name="Test Polo",
+            barcode="POLO001",
+            price=Decimal("600"),
+            branch=self.branch,
+        )
+        self.client.force_login(self.owner)
+
+    def test_combo_create_blocks_duplicate_tier_quantities_gracefully(self):
+        from core.models import ComboGroup
+        res = self.client.post(reverse('combo_create'), {
+            'name': 'Polo Dup Combo',
+            'is_active': 'on',
+            'selected_branches': [str(self.branch.pk)],
+            'products': [self.product.barcode],
+            'tier_quantity[]': ['2', '2'],
+            'tier_price[]': ['1000', '950'],
+        })
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'Duplicate quantity milestone(s) found (2 pcs)')
+        self.assertFalse(ComboGroup.objects.filter(name='Polo Dup Combo').exists())
+
+    def test_combo_edit_blocks_duplicate_tier_quantities_gracefully(self):
+        from decimal import Decimal
+        from core.models import ComboGroup, ComboTier
+        combo = ComboGroup.objects.create(name='Polo Valid Combo', is_active=True)
+        combo.branches.set([self.branch])
+        combo.products.set([self.product])
+        ComboTier.objects.create(combo_group=combo, quantity=2, price=Decimal('1000'))
+
+        res = self.client.post(reverse('combo_edit', args=[combo.pk]), {
+            'name': 'Polo Valid Combo',
+            'is_active': 'on',
+            'selected_branches': [str(self.branch.pk)],
+            'products': [self.product.barcode],
+            'tier_quantity[]': ['3', '3'],
+            'tier_price[]': ['1400', '1300'],
+        })
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'Duplicate quantity milestone(s) found (3 pcs)')
+        # Original tier remains untouched
+        self.assertEqual(list(combo.tiers.values_list('quantity', flat=True)), [2])
+
+        # Updating with unique quantities succeeds cleanly
+        res_ok = self.client.post(reverse('combo_edit', args=[combo.pk]), {
+            'name': 'Polo Valid Combo',
+            'is_active': 'on',
+            'selected_branches': [str(self.branch.pk)],
+            'products': [self.product.barcode],
+            'tier_quantity[]': ['2', '4'],
+            'tier_price[]': ['1000', '1800'],
+        })
+        self.assertEqual(res_ok.status_code, 302)
+        self.assertEqual(list(combo.tiers.values_list('quantity', flat=True)), [2, 4])
+
+    def test_combo_blocks_zero_negative_price_and_blank_name(self):
+        from core.models import ComboGroup
+
+        # 1. Zero price -> rejected with clear error message
+        res_zero = self.client.post(reverse('combo_create'), {
+            'name': 'Zero Price Combo',
+            'is_active': 'on',
+            'selected_branches': [str(self.branch.pk)],
+            'products': [self.product.barcode],
+            'tier_quantity[]': ['2'],
+            'tier_price[]': ['0'],
+        })
+        self.assertEqual(res_zero.status_code, 200)
+        self.assertContains(res_zero, 'Combo price must be greater than 0')
+        self.assertFalse(ComboGroup.objects.filter(name='Zero Price Combo').exists())
+
+        # 2. Negative price -> rejected with clear error message
+        res_neg = self.client.post(reverse('combo_create'), {
+            'name': 'Neg Price Combo',
+            'is_active': 'on',
+            'selected_branches': [str(self.branch.pk)],
+            'products': [self.product.barcode],
+            'tier_quantity[]': ['2'],
+            'tier_price[]': ['-50'],
+        })
+        self.assertEqual(res_neg.status_code, 200)
+        self.assertContains(res_neg, 'Combo price must be greater than 0')
+        self.assertFalse(ComboGroup.objects.filter(name='Neg Price Combo').exists())
+
+        # 3. Blank/whitespace combo name -> rejected with clear error message
+        res_noname = self.client.post(reverse('combo_create'), {
+            'name': '    ',
+            'is_active': 'on',
+            'selected_branches': [str(self.branch.pk)],
+            'products': [self.product.barcode],
+            'tier_quantity[]': ['2'],
+            'tier_price[]': ['900'],
+        })
+        self.assertEqual(res_noname.status_code, 200)
+        self.assertContains(res_noname, 'Combo Name is required')
+        self.assertEqual(ComboGroup.objects.count(), 0)
+
+
+
+
+
 
 
 

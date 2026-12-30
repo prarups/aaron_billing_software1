@@ -207,17 +207,30 @@
         box-shadow: 0 4px 10px rgba(79, 70, 229, 0.2) !important;
     }
 
-    /* Stats Card premium styling */
+    /* Stats Card premium vibrant styling */
     .stat-card-premium {
-        background: #ffffff;
         border-radius: 14px;
-        border: 1px solid #e2e8f0;
+        border: 0 !important;
         transition: all 0.25s ease-in-out;
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px -1px rgba(0, 0, 0, 0.01);
+        color: #ffffff !important;
     }
     .stat-card-premium:hover {
-        transform: translateY(-2px);
-        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -2px rgba(0, 0, 0, 0.02);
+        transform: translateY(-3px);
+    }
+    @media (max-width: 575.98px) {
+        .stat-card-premium .stat-inner {
+            padding: 0.7rem 0.75rem !important;
+        }
+        .stat-card-premium .stat-num {
+            font-size: 1.05rem !important;
+        }
+        .stat-card-premium .stat-icon {
+            width: 28px !important;
+            height: 28px !important;
+        }
+        .stat-card-premium .stat-icon i {
+            font-size: 0.88rem !important;
+        }
     }
     
     /* Mobile Card design */
@@ -258,73 +271,81 @@
 
 {% block content %}
 {% localize off %}
-<div class="mb-3">
-    <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-2">
-        <div class="d-flex justify-content-between align-items-center w-100 w-md-auto">
-            <h5 class="fw-bold m-0 text-primary">Sales Report</h5>
-            <a href="{% url 'owner_bill_list' %}" class="btn btn-light rounded-pill px-3 shadow-sm btn-sm text-xs d-md-none">Clear</a>
-        </div>
-        <div class="d-flex gap-2 w-100 w-md-auto justify-content-md-end">
-            <a href="{% url 'export_sales_csv' %}?q={{ query|urlencode }}&branch={{ selected_branch|urlencode }}&payment_method={{ selected_payment|urlencode }}&start_date={{ start_date|urlencode }}&end_date={{ end_date|urlencode }}" class="btn btn-outline-success rounded-pill px-3 shadow-sm btn-sm text-xs fw-semibold flex-grow-1 flex-md-grow-0 text-center">
-                <i class="bi bi-file-earmark-spreadsheet me-1"></i> Export CSV
-            </a>
-            <a href="{% url 'export_gst_mis_csv' %}?q={{ query|urlencode }}&branch={{ selected_branch|urlencode }}&payment_method={{ selected_payment|urlencode }}&start_date={{ start_date|urlencode }}&end_date={{ end_date|urlencode }}" class="btn btn-outline-primary rounded-pill px-3 shadow-sm btn-sm text-xs fw-semibold flex-grow-1 flex-md-grow-0 text-center">
-                <i class="bi bi-file-earmark-spreadsheet-fill me-1"></i> Export GST MIS
-            </a>
-            <a href="{% url 'owner_bill_list' %}" class="btn btn-light rounded-pill px-3 shadow-sm btn-sm text-xs d-none d-md-inline-block">Clear</a>
+<div class="mb-3 animate-fade-in">
+    <div class="billing-hero-banner shadow-sm" style="background: linear-gradient(120deg, #4338ca 0%, #7c3aed 52%, #db2777 100%); box-shadow: 0 10px 25px -10px rgba(124, 58, 237, 0.48) !important;">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-2">
+            <div class="d-flex align-items-center justify-content-between w-100 w-md-auto gap-2">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="billing-hero-icon"><i class="bi bi-receipt-cutoff fs-5"></i></span>
+                    <div>
+                        <h5 class="fw-bold m-0 text-white">Sales Report</h5>
+                        <p class="text-white text-opacity-75 text-xxs mb-0">Invoices, payment breakdown &amp; GST MIS exports</p>
+                    </div>
+                </div>
+                <a href="{% url 'owner_bill_list' %}" class="btn btn-light rounded-pill px-3 shadow-sm btn-sm text-xs fw-bold text-primary d-md-none">Clear</a>
+            </div>
+            <div class="d-flex gap-2 w-100 w-md-auto justify-content-md-end flex-wrap">
+                <a href="{% url 'export_sales_csv' %}?q={{ query|urlencode }}&branch={{ selected_branch|urlencode }}&payment_method={{ selected_payment|urlencode }}&start_date={{ start_date|urlencode }}&end_date={{ end_date|urlencode }}" class="btn btn-light rounded-pill px-3 shadow-sm btn-sm text-xs fw-bold text-success flex-grow-1 flex-md-grow-0 text-center">
+                    <i class="bi bi-file-earmark-spreadsheet-fill me-1"></i> Export CSV
+                </a>
+                <a href="{% url 'export_gst_mis_csv' %}?q={{ query|urlencode }}&branch={{ selected_branch|urlencode }}&payment_method={{ selected_payment|urlencode }}&start_date={{ start_date|urlencode }}&end_date={{ end_date|urlencode }}" class="btn btn-sm rounded-pill px-3 shadow-sm text-xs fw-bold text-white flex-grow-1 flex-md-grow-0 text-center" style="background: linear-gradient(135deg, #10b981, #059669); border: 1px solid rgba(255,255,255,0.25);">
+                    <i class="bi bi-file-earmark-spreadsheet-fill me-1"></i> Export GST MIS
+                </a>
+                <a href="{% url 'owner_bill_list' %}" class="btn btn-sm rounded-pill px-3 shadow-sm text-xs fw-bold text-white d-none d-md-inline-block" style="background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.3);">Clear</a>
+            </div>
         </div>
     </div>
 </div>
 
-<!-- Stats Summary Bar -->
-<div class="row g-3 mb-3.5">
+<!-- Vibrant Colorful Stats Summary Bar -->
+<div class="row g-2 g-md-3 mb-3">
     <div class="col-6 col-md-3">
-        <div class="card stat-card-premium overflow-hidden" style="border-left: 4px solid #4f46e5 !important;">
-            <div class="p-3 d-flex align-items-center justify-content-between">
+        <div class="card stat-card-premium overflow-hidden h-100" style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); box-shadow: 0 10px 22px -8px rgba(79, 70, 229, 0.5) !important;">
+            <div class="p-3 stat-inner d-flex align-items-center justify-content-between gap-2">
                 <div>
-                    <span class="text-xxs text-uppercase fw-bold text-muted-plus d-block mb-1">Total Revenue</span>
-                    <span class="fs-5 fw-extrabold text-dark" style="font-weight: 800; letter-spacing: -0.02em;">₹{{ stats.total_revenue|floatformat:0 }}</span>
+                    <span class="text-xxs text-uppercase fw-bold text-white text-opacity-75 d-block mb-1">Total Revenue</span>
+                    <span class="fs-5 fw-bold text-white stat-num" style="letter-spacing: -0.02em;">₹{{ stats.total_revenue|floatformat:0 }}</span>
                 </div>
-                <div class="rounded-3 bg-primary bg-opacity-10 text-primary d-flex align-items-center justify-content-center" style="width: 38px; height: 38px;">
+                <div class="rounded-3 d-flex align-items-center justify-content-center flex-shrink-0 stat-icon" style="width: 38px; height: 38px; background: rgba(255,255,255,0.22); color: #fff;">
                     <i class="bi bi-currency-rupee fs-5"></i>
                 </div>
             </div>
         </div>
     </div>
     <div class="col-6 col-md-3">
-        <div class="card stat-card-premium overflow-hidden" style="border-left: 4px solid #06b6d4 !important;">
-            <div class="p-3 d-flex align-items-center justify-content-between">
+        <div class="card stat-card-premium overflow-hidden h-100" style="background: linear-gradient(135deg, #0284c7 0%, #06b6d4 100%); box-shadow: 0 10px 22px -8px rgba(2, 132, 199, 0.45) !important;">
+            <div class="p-3 stat-inner d-flex align-items-center justify-content-between gap-2">
                 <div>
-                    <span class="text-xxs text-uppercase fw-bold text-muted-plus d-block mb-1">Total Bills</span>
-                    <span class="fs-5 fw-extrabold text-dark" style="font-weight: 800; letter-spacing: -0.02em;">{{ stats.bill_count }}</span>
+                    <span class="text-xxs text-uppercase fw-bold text-white text-opacity-75 d-block mb-1">Total Bills</span>
+                    <span class="fs-5 fw-bold text-white stat-num" style="letter-spacing: -0.02em;">{{ stats.bill_count }}</span>
                 </div>
-                <div class="rounded-3 bg-info bg-opacity-10 text-info d-flex align-items-center justify-content-center" style="width: 38px; height: 38px; color: #06b6d4 !important; background-color: rgba(6, 182, 212, 0.1) !important;">
+                <div class="rounded-3 d-flex align-items-center justify-content-center flex-shrink-0 stat-icon" style="width: 38px; height: 38px; background: rgba(255,255,255,0.22); color: #fff;">
                     <i class="bi bi-receipt fs-5"></i>
                 </div>
             </div>
         </div>
     </div>
     <div class="col-6 col-md-3">
-        <div class="card stat-card-premium overflow-hidden" style="border-left: 4px solid #10b981 !important;">
-            <div class="p-3 d-flex align-items-center justify-content-between">
+        <div class="card stat-card-premium overflow-hidden h-100" style="background: linear-gradient(135deg, #059669 0%, #10b981 100%); box-shadow: 0 10px 22px -8px rgba(5, 150, 105, 0.45) !important;">
+            <div class="p-3 stat-inner d-flex align-items-center justify-content-between gap-2">
                 <div>
-                    <span class="text-xxs text-uppercase fw-bold text-muted-plus d-block mb-1">Cash Collection</span>
-                    <span class="fs-5 fw-extrabold text-dark" style="font-weight: 800; letter-spacing: -0.02em;">₹{{ stats.total_cash|floatformat:0 }}</span>
+                    <span class="text-xxs text-uppercase fw-bold text-white text-opacity-75 d-block mb-1">Cash Collection</span>
+                    <span class="fs-5 fw-bold text-white stat-num" style="letter-spacing: -0.02em;">₹{{ stats.total_cash|floatformat:0 }}</span>
                 </div>
-                <div class="rounded-3 bg-success bg-opacity-10 text-success d-flex align-items-center justify-content-center" style="width: 38px; height: 38px;">
+                <div class="rounded-3 d-flex align-items-center justify-content-center flex-shrink-0 stat-icon" style="width: 38px; height: 38px; background: rgba(255,255,255,0.22); color: #fff;">
                     <i class="bi bi-wallet2 fs-5"></i>
                 </div>
             </div>
         </div>
     </div>
     <div class="col-6 col-md-3">
-        <div class="card stat-card-premium overflow-hidden" style="border-left: 4px solid #3b82f6 !important;">
-            <div class="p-3 d-flex align-items-center justify-content-between">
+        <div class="card stat-card-premium overflow-hidden h-100" style="background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%); box-shadow: 0 10px 22px -8px rgba(234, 88, 12, 0.45) !important;">
+            <div class="p-3 stat-inner d-flex align-items-center justify-content-between gap-2">
                 <div>
-                    <span class="text-xxs text-uppercase fw-bold text-muted-plus d-block mb-1">Online Collection</span>
-                    <span class="fs-5 fw-extrabold text-dark" style="font-weight: 800; letter-spacing: -0.02em;">₹{{ stats.total_online|floatformat:0 }}</span>
+                    <span class="text-xxs text-uppercase fw-bold text-white text-opacity-75 d-block mb-1">Online Collection</span>
+                    <span class="fs-5 fw-bold text-white stat-num" style="letter-spacing: -0.02em;">₹{{ stats.total_online|floatformat:0 }}</span>
                 </div>
-                <div class="rounded-3 bg-blue bg-opacity-10 text-primary d-flex align-items-center justify-content-center" style="width: 38px; height: 38px; color: #3b82f6 !important; background-color: rgba(59, 130, 246, 0.1) !important;">
+                <div class="rounded-3 d-flex align-items-center justify-content-center flex-shrink-0 stat-icon" style="width: 38px; height: 38px; background: rgba(255,255,255,0.22); color: #fff;">
                     <i class="bi bi-credit-card fs-5"></i>
                 </div>
             </div>
@@ -333,7 +354,7 @@
 </div>
 
 <!-- Filters -->
-<div class="card border-0 shadow-sm p-3 mb-3 bg-white" style="overflow: visible; border: 1px solid #e2e8f0 !important; border-radius: 14px;">
+<div class="card border-0 shadow-sm p-2 p-md-3 mb-3 bg-white" style="overflow: visible; border-left: 4px solid #6366f1 !important; border-radius: 14px;">
     <form method="GET" class="row g-2 align-items-center">
         <!-- Search bar -->
         <div class="col-12 col-md-4">
@@ -474,7 +495,7 @@
                             <a href="{% url 'bill_detail' bill.id %}" class="btn-view-action">
                                 View
                             </a>
-                            {% if request.user.is_superuser or request.user.is_owner or request.user.is_manager or request.user.has_bill_edit_rights or request.user.role == 'admin' or request.user.role == 'owner' or request.user.role == 'manager' %}
+                            {% if request.user.can_edit_bills %}
                             <a href="{% url 'edit_bill_back' bill.id %}" class="btn btn-outline-primary rounded-pill text-xs fw-semibold d-inline-flex align-items-center gap-1" style="font-size: 0.72rem; padding: 4px 12px; border: 1px solid rgba(13, 110, 253, 0.3); background: rgba(13, 110, 253, 0.04); color: #0d6efd; text-decoration: none;">
                                 Edit
                             </a>
@@ -565,7 +586,7 @@
                     <a href="{% url 'bill_detail' bill.id %}" class="btn-view-action">
                         View
                     </a>
-                    {% if request.user.is_superuser or request.user.is_owner or request.user.is_manager or request.user.has_bill_edit_rights or request.user.role == 'admin' or request.user.role == 'owner' or request.user.role == 'manager' %}
+                    {% if request.user.can_edit_bills %}
                     <a href="{% url 'edit_bill_back' bill.id %}" class="btn btn-outline-primary rounded-pill text-xs fw-semibold d-inline-flex align-items-center gap-1" style="font-size: 0.72rem; padding: 4px 12px; border: 1px solid rgba(13, 110, 253, 0.3); background: rgba(13, 110, 253, 0.04); color: #0d6efd; text-decoration: none;">
                         Edit
                     </a>

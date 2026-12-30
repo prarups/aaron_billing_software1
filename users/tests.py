@@ -853,6 +853,246 @@ class EmployeeSelfServiceWeekOffTests(TestCase):
         self.assertIn("You can select at most 4 week offs", data['message'])
 
 
+class BranchGoalDateRangeTestCase(TestCase):
+    def setUp(self):
+        self.branch = Branch.objects.create(name="Goal Test Branch", code=8801, invoice_prefix="GTB")
+        self.owner = User.objects.create_user(
+            username="goal_owner", password="password123", role="owner", active_branch=self.branch
+        )
+        self.staff = User.objects.create_user(
+            username="goal_staff", password="password123", role="sales_staff", active_branch=self.branch
+        )
+        self.staff.branches.add(self.branch)
+
+    def test_custom_from_to_date_goal_suggestion_sales_and_dashboards(self):
+        import datetime
+        from decimal import Decimal
+        from django.utils import timezone
+        from billing.models import Bill, BranchGoal
+
+        today = timezone.localdate()
+        start_d = today - datetime.timedelta(days=2)
+        end_d = today + datetime.timedelta(days=7)  # 10-day custom goal range
+
+        self.client.login(username="goal_owner", password="password123")
+
+        # 1. Invalid range (To Date < From Date) must be rejected
+        bad_res = self.client.post(reverse('set_branch_goal_ajax'), {
+            'branch_id': self.branch.id,
+            'start_date': end_d.strftime('%Y-%m-%d'),
+            'end_date': start_d.strftime('%Y-%m-%d'),
+            'target_sales': '50000',
+        })
+        self.assertEqual(bad_res.status_code, 400)
+        self.assertFalse(bad_res.json()['success'])
+
+        # 2. Seed a bill in the immediately preceding 10-day window -> suggestion should use it (110%)
+        prev_bill_dt = timezone.make_aware(
+            datetime.datetime.combine(start_d - datetime.timedelta(days=3), datetime.time(12, 0))
+        )
+        b_prev = Bill.objects.create(branch=self.branch, staff=self.staff, total_amount=Decimal('20000'))
+        Bill.objects.filter(pk=b_prev.pk).update(created_at=prev_bill_dt)
+
+        sug_res = self.client.get(reverse('get_suggested_goal_ajax'), {
+            'branch_id': self.branch.id,
+            'start_date': start_d.strftime('%Y-%m-%d'),
+            'end_date': end_d.strftime('%Y-%m-%d'),
+        })
+        self.assertEqual(sug_res.status_code, 200)
+        sug_data = sug_res.json()
+        self.assertTrue(sug_data['success'])
+        self.assertEqual(sug_data['duration_days'], 10)
+        self.assertEqual(sug_data['previous_sales'], 20000)
+        self.assertEqual(sug_data['suggested_sales'], 22000)  # 110% of 20000
+
+        # 3. Save the custom date-range goal
+        save_res = self.client.post(reverse('set_branch_goal_ajax'), {
+            'branch_id': self.branch.id,
+            'start_date': start_d.strftime('%Y-%m-%d'),
+            'end_date': end_d.strftime('%Y-%m-%d'),
+            'target_sales': '50000',
+        })
+        self.assertEqual(save_res.status_code, 200)
+        save_data = save_res.json()
+        self.assertTrue(save_data['success'])
+        self.assertEqual(save_data['target_sales'], 50000)
+        self.assertEqual(BranchGoal.objects.filter(branch=self.branch).count(), 1)
+
+        # 4. Create a bill inside the goal window (Rs. 25,000 = 50% of 50,000)
+        #    Note: b_prev (Rs. 20,000) is OUTSIDE the goal window and must NOT count toward progress!
+        b_in = Bill.objects.create(branch=self.branch, staff=self.staff, total_amount=Decimal('25000'))
+        Bill.objects.filter(pk=b_in.pk).update(
+            created_at=timezone.make_aware(datetime.datetime.combine(today, datetime.time(11, 0)))
+        )
+
+        # Check Owner Dashboard & Branch Management
+        owner_res = self.client.get(reverse('owner_dashboard'))
+        self.assertEqual(owner_res.status_code, 200)
+        b_ctx = next(b for b in owner_res.context['branches'] if b.id == self.branch.id)
+        self.assertEqual(b_ctx.current_goal, 50000)
+        self.assertEqual(b_ctx.current_month_sales, 25000)
+        self.assertEqual(b_ctx.current_goal_percent, 50)
+        self.assertEqual(b_ctx.current_goal_start_iso, start_d.strftime('%Y-%m-%d'))
+        self.assertEqual(b_ctx.current_goal_end_iso, end_d.strftime('%Y-%m-%d'))
+
+        mgmt_res = self.client.get(reverse('branch_staff_management') + '?tab=branches')
+        self.assertEqual(mgmt_res.status_code, 200)
+        b_mgmt = next(b for b in mgmt_res.context['branches'] if b.id == self.branch.id)
+        self.assertEqual(b_mgmt.current_goal, 50000)
+        self.assertEqual(b_mgmt.current_month_sales, 25000)
+        self.assertEqual(b_mgmt.current_goal_percent, 50)
+
+        # Check Staff Dashboard (add_branch_goal_context)
+        self.client.login(username="goal_staff", password="password123")
+        staff_res = self.client.get(reverse('staff_dashboard'))
+        self.assertEqual(staff_res.status_code, 200)
+        self.assertEqual(staff_res.context['branch_goal_target'], 50000)
+        self.assertEqual(staff_res.context['branch_goal_sales'], 25000)
+        self.assertEqual(staff_res.context['branch_goal_percent'], 50)
+        self.assertTrue(bool(staff_res.context['branch_goal_period']))
+
+        # 5. Non-overlapping future goal coexists cleanly as a separate record; overlapping replaces cleanly
+        self.client.login(username="goal_owner", password="password123")
+        next_start = end_d + datetime.timedelta(days=1)
+        next_end = next_start + datetime.timedelta(days=6)
+        res_next = self.client.post(reverse('set_branch_goal_ajax'), {
+            'branch_id': self.branch.id,
+            'start_date': next_start.strftime('%Y-%m-%d'),
+            'end_date': next_end.strftime('%Y-%m-%d'),
+            'target_sales': '60000',
+        })
+        self.assertEqual(res_next.status_code, 200)
+        self.assertEqual(BranchGoal.objects.filter(branch=self.branch).count(), 2)
+
+        # Updating overlapping active goal updates it in place (still 2 total)
+        res_upd = self.client.post(reverse('set_branch_goal_ajax'), {
+            'branch_id': self.branch.id,
+            'start_date': start_d.strftime('%Y-%m-%d'),
+            'end_date': end_d.strftime('%Y-%m-%d'),
+            'target_sales': '75000',
+        })
+        self.assertEqual(res_upd.status_code, 200)
+        self.assertEqual(BranchGoal.objects.filter(branch=self.branch).count(), 2)
+        self.assertEqual(BranchGoal.objects.get(branch=self.branch, start_date=start_d).target_sales, Decimal('75000'))
+
+    def test_branch_csv_export_matches_ui_staff_count_and_goal_columns_and_overview_dashboard(self):
+        import csv
+        import datetime
+        import io
+        from decimal import Decimal
+        from django.utils import timezone
+        from billing.models import Bill, BranchGoal
+
+        # Assign a manager, a sales_staff (self.staff), and an inactive user to self.branch
+        mgr = User.objects.create_user(
+            username="goal_mgr", password="password123", role="manager", active_branch=self.branch
+        )
+        mgr.branches.add(self.branch)
+        inactive_u = User.objects.create_user(
+            username="goal_inactive", password="password123", role="sales_staff", is_active=False, active_branch=self.branch
+        )
+        inactive_u.branches.add(self.branch)
+
+        today = timezone.localdate()
+        start_d = today - datetime.timedelta(days=1)
+        end_d = today + datetime.timedelta(days=5)
+        goal = BranchGoal.objects.create(
+            branch=self.branch, start_date=start_d, end_date=end_d, target_sales=Decimal('40000')
+        )
+        b = Bill.objects.create(branch=self.branch, staff=self.staff, total_amount=Decimal('10000'))
+        Bill.objects.filter(pk=b.pk).update(
+            created_at=timezone.make_aware(datetime.datetime.combine(today, datetime.time(10, 0)))
+        )
+
+        self.client.login(username="goal_owner", password="password123")
+
+        # 1. UI Overall Branch Directory count (active assigned: self.staff + mgr = 2; inactive excluded)
+        ui_res = self.client.get(reverse('branch_staff_management') + '?tab=branches')
+        self.assertEqual(ui_res.status_code, 200)
+        b_ui = next(br for br in ui_res.context['branches'] if br.id == self.branch.id)
+        self.assertEqual(b_ui.active_staff_count, 2)
+
+        # 2. Export CSV must match UI staff count & columns exactly (including Sales Goal!)
+        csv_res = self.client.get(reverse('export_branches_csv'))
+        self.assertEqual(csv_res.status_code, 200)
+        rows = list(csv.reader(io.StringIO(csv_res.content.decode('utf-8'))))
+        header = rows[0]
+        self.assertEqual(header, [
+            'Code / ID', 'Branch Name', 'Location', 'Contact',
+            'Prefix', 'Staff Count', 'Sales Goal Period',
+            'Sales Goal (Rs)', 'Achieved Sales (Rs)', 'Goal Progress (%)'
+        ])
+        branch_row = next(r for r in rows[1:] if r[1] == self.branch.name)
+        self.assertEqual(branch_row[5], f"{b_ui.active_staff_count} staff")
+        self.assertEqual(branch_row[6], goal.period_label)
+        self.assertEqual(branch_row[7], '40000')
+        self.assertEqual(branch_row[8], '10000')
+        self.assertEqual(branch_row[9], '25.0%')
+
+        # 3. Unified Management Dashboard (?tab=overview or ?tab=branches) renders cleanly with KPI stats
+        ov_res = self.client.get(reverse('branch_staff_management') + '?tab=overview')
+        self.assertEqual(ov_res.status_code, 200)
+        self.assertEqual(ov_res.context['active_tab'], 'branches')
+        self.assertEqual(ov_res.context['overview_stats']['total_branches'], 1)
+        self.assertEqual(ov_res.context['overview_stats']['goals_set_count'], 1)
+        self.assertContains(ov_res, 'Total Branches')
+
+        # 4. Global All-Branches admin (even if M2M has self.branch) must NOT inflate branch staff count (+1 bug),
+        #    AND an admin with empty M2M / no active_branch MUST still appear when filtering branch + role=owner!
+        self.owner.branches.add(self.branch)
+        global_admin = User.objects.create_user(
+            username="devaesack", password="password123", role="owner", active_branch=None
+        )
+        # Re-check UI & CSV staff count: still exactly 2 (self.staff + mgr), NOT inflated by owner/global_admin
+        ui_res2 = self.client.get(reverse('branch_staff_management') + '?tab=branches')
+        b_ui2 = next(br for br in ui_res2.context['branches'] if br.id == self.branch.id)
+        self.assertEqual(b_ui2.active_staff_count, 2)
+        csv_res2 = self.client.get(reverse('export_branches_csv'))
+        rows2 = list(csv.reader(io.StringIO(csv_res2.content.decode('utf-8'))))
+        branch_row2 = next(r for r in rows2[1:] if r[1] == self.branch.name)
+        self.assertEqual(branch_row2[5], '2 staff')
+
+        # Filtering Staff tab by self.branch + role=owner must display devaesack!
+        admin_filter_res = self.client.get(
+            reverse('branch_staff_management'),
+            {'tab': 'staff', 'branch_filter': f'branch-{self.branch.id}', 'role_filter': 'owner'}
+        )
+        self.assertEqual(admin_filter_res.status_code, 200)
+        shown_usernames = [u.username for u in admin_filter_res.context['staff_list']]
+        self.assertIn(global_admin.username, shown_usernames)
+        self.assertNotIn(self.staff.username, shown_usernames)
+
+        # 5. Selecting specific branch + Active Only (All Roles) must show ONLY that branch's active staff
+        #    (NO global "All Branches" users mixed in, NO other branch staff, NO inactive staff)
+        other_branch = Branch.objects.create(name="Other Branch", code=8802, invoice_prefix="OTB")
+        other_staff = User.objects.create_user(
+            username="other_branch_staff", password="password123", role="sales_staff", active_branch=other_branch
+        )
+        other_staff.branches.add(other_branch)
+
+        branch_only_ui = self.client.get(
+            reverse('branch_staff_management'),
+            {'tab': 'staff', 'branch_filter': str(self.branch.id), 'role_filter': 'all', 'status_filter': 'active'}
+        )
+        self.assertEqual(branch_only_ui.status_code, 200)
+        ui_usernames = {u.username for u in branch_only_ui.context['staff_list']}
+        self.assertEqual(ui_usernames, {'goal_staff', 'goal_mgr'})
+        self.assertNotIn('devaesack', ui_usernames)
+        self.assertNotIn('goal_owner', ui_usernames)
+        self.assertNotIn('goal_inactive', ui_usernames)
+        self.assertNotIn('other_branch_staff', ui_usernames)
+
+        # 6. Staff Export CSV must respect the exact same branch + status + role filters!
+        staff_csv_res = self.client.get(
+            reverse('export_staff_csv'),
+            {'branch_filter': str(self.branch.id), 'role_filter': 'all', 'status_filter': 'active'}
+        )
+        self.assertEqual(staff_csv_res.status_code, 200)
+        staff_csv_rows = list(csv.reader(io.StringIO(staff_csv_res.content.decode('utf-8'))))
+        csv_usernames = {r[1] for r in staff_csv_rows[1:]}
+        self.assertEqual(csv_usernames, ui_usernames)
+
+
 
 
 

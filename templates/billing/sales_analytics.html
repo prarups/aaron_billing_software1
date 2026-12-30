@@ -1,0 +1,2065 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Sales Analytics - {{ BRAND_NAME }}{% endblock %}
+
+{% block extra_css %}
+<style>
+  /* ================= EXECUTIVE COLORFUL ANALYTICS UI ================= */
+  .an-wrap {
+    max-width: 1520px;
+    margin: 0 auto;
+    padding-bottom: 2rem;
+  }
+
+  /* ---- 1. Compact Header + All Branches / Branch-Wise Switcher ---- */
+  .an-topbar {
+    background: linear-gradient(135deg, #0f172a 0%, #312e81 55%, #4f46e5 100%);
+    border-radius: 16px;
+    padding: 0.9rem 1.25rem;
+    color: #fff;
+    box-shadow: 0 10px 28px rgba(49, 46, 129, 0.24);
+    margin-bottom: 0.9rem;
+    position: relative;
+    z-index: 30;
+    overflow: visible;
+  }
+  .an-topbar-bg {
+    position: absolute;
+    inset: 0;
+    border-radius: 16px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .an-topbar-bg::after {
+    content: "";
+    position: absolute;
+    right: -40px;
+    top: -50px;
+    width: 190px;
+    height: 190px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(236, 72, 153, 0.28) 0%, transparent 70%);
+  }
+  .an-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    position: relative;
+    z-index: 1;
+  }
+  .an-brand-title {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+  }
+  .an-title-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    background: linear-gradient(135deg, #38bdf8, #818cf8, #ec4899);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1rem;
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(56, 189, 248, 0.35);
+    flex-shrink: 0;
+  }
+  .an-brand-title h1 {
+    font-size: 1.18rem;
+    font-weight: 800;
+    margin: 0;
+    letter-spacing: -0.02em;
+    color: #fff;
+    line-height: 1.2;
+  }
+  .an-scope-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.16rem 0.6rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #e0f2fe;
+    margin-top: 0.15rem;
+  }
+
+  /* Branch Mode Bar (All Branches vs Branch-Wise Pills + Selector) */
+  .an-branch-switcher {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    background: rgba(15, 23, 42, 0.38);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    padding: 0.3rem;
+    border-radius: 12px;
+    backdrop-filter: blur(8px);
+  }
+  .an-br-pill {
+    text-decoration: none;
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 0.34rem 0.75rem;
+    border-radius: 9px;
+    color: rgba(255, 255, 255, 0.85);
+    transition: all 0.16s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    white-space: nowrap;
+  }
+  .an-br-pill:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.14);
+  }
+  .an-br-pill.active-all {
+    background: linear-gradient(135deg, #06b6d4, #6366f1);
+    color: #fff;
+    box-shadow: 0 3px 10px rgba(6, 182, 212, 0.38);
+  }
+  .an-br-pill.active-single {
+    background: linear-gradient(135deg, #ec4899, #f59e0b);
+    color: #fff;
+    box-shadow: 0 3px 10px rgba(236, 72, 153, 0.38);
+  }
+  /* Custom Modern Branch Picker Popover (No Ugly Native Select) */
+  .an-br-dd {
+    position: relative;
+  }
+  .an-br-dd-btn {
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    font-size: 0.76rem;
+    font-weight: 700;
+    padding: 0.35rem 0.78rem;
+    border-radius: 9px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    transition: all 0.18s ease;
+    white-space: nowrap;
+  }
+  .an-br-dd-btn:hover {
+    background: rgba(255, 255, 255, 0.22);
+    border-color: rgba(255, 255, 255, 0.4);
+  }
+  .an-br-dd-btn.active-single {
+    background: linear-gradient(135deg, #ec4899, #f59e0b);
+    border-color: transparent;
+    box-shadow: 0 3px 12px rgba(236, 72, 153, 0.42);
+  }
+  .an-br-dd-chevron {
+    font-size: 0.68rem;
+    transition: transform 0.2s ease;
+    opacity: 0.9;
+  }
+  .an-br-dd.open .an-br-dd-chevron {
+    transform: rotate(180deg);
+  }
+  .an-br-dd-menu {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    width: 268px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    box-shadow: 0 20px 44px rgba(15, 23, 42, 0.22), 0 4px 12px rgba(79, 70, 229, 0.1);
+    padding: 0.5rem;
+    z-index: 1050;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-6px) scale(0.98);
+    transition: all 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .an-br-dd.open .an-br-dd-menu {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0) scale(1);
+  }
+  .an-br-search-wrap {
+    position: relative;
+    margin-bottom: 0.42rem;
+  }
+  .an-br-search-wrap i {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.76rem;
+    color: #94a3b8;
+    pointer-events: none;
+  }
+  .an-br-search {
+    width: 100%;
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    border-radius: 9px;
+    padding: 0.34rem 0.65rem 0.34rem 1.85rem;
+    font-size: 0.77rem;
+    font-weight: 600;
+    color: #0f172a;
+    outline: none;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .an-br-search:focus {
+    border-color: #6366f1;
+    background: #fff;
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+  }
+  .an-br-list {
+    max-height: 245px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-right: 2px;
+  }
+  .an-br-list::-webkit-scrollbar { width: 5px; }
+  .an-br-list::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 99px; }
+  .an-br-opt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.46rem 0.62rem;
+    border-radius: 10px;
+    text-decoration: none;
+    color: #334155;
+    font-size: 0.8rem;
+    font-weight: 700;
+    transition: all 0.14s ease;
+  }
+  .an-br-opt:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+  }
+  .an-br-opt.active {
+    background: linear-gradient(135deg, #eef2ff 0%, #fce7f3 100%);
+    color: #4f46e5;
+  }
+  .an-br-opt-left {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .an-br-opt-ico {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.78rem;
+    background: #f1f5f9;
+    color: #6366f1;
+    flex-shrink: 0;
+  }
+  .an-br-opt.active .an-br-opt-ico {
+    background: linear-gradient(135deg, #6366f1, #ec4899);
+    color: #fff;
+  }
+  .an-br-opt-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .an-br-opt-check {
+    color: #ec4899;
+    font-size: 0.92rem;
+    flex-shrink: 0;
+  }
+  .an-br-divider {
+    height: 1px;
+    background: #f1f5f9;
+    margin: 0.28rem 0.2rem;
+  }
+  .an-br-empty {
+    text-align: center;
+    font-size: 0.76rem;
+    color: #94a3b8;
+    padding: 0.75rem 0.5rem;
+    display: none;
+  }
+  @media (max-width: 576px) {
+    .an-br-dd-menu { left: 0; right: auto; width: 250px; }
+  }
+
+  /* ---- 2. Compact Small Top KPI Cards ---- */
+  .an-kpi-row {
+    margin-bottom: 0.85rem;
+  }
+  .an-kpi {
+    border-radius: 13px;
+    padding: 0.68rem 0.9rem;
+    color: #fff;
+    position: relative;
+    overflow: hidden;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.1);
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+  .an-kpi:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 22px rgba(15, 23, 42, 0.16);
+  }
+  .an-kpi::after {
+    content: "";
+    position: absolute;
+    right: -18px;
+    bottom: -22px;
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+    pointer-events: none;
+  }
+  .an-kpi-sales  { background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); }
+  .an-kpi-bills  { background: linear-gradient(135deg, #0284c7 0%, #06b6d4 100%); }
+  .an-kpi-items  { background: linear-gradient(135deg, #059669 0%, #10b981 100%); }
+  .an-kpi-growth-up   { background: linear-gradient(135deg, #16a34a 0%, #22c55e 100%); }
+  .an-kpi-growth-down { background: linear-gradient(135deg, #e11d48 0%, #f97316 100%); }
+  .an-kpi-growth-flat { background: linear-gradient(135deg, #475569 0%, #64748b 100%); }
+
+  .an-kpi-text {
+    min-width: 0;
+    position: relative;
+    z-index: 1;
+  }
+  .an-kpi-lbl {
+    font-size: 0.66rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    opacity: 0.88;
+    margin-bottom: 0.12rem;
+    line-height: 1.1;
+  }
+  .an-kpi-val {
+    font-size: 1.24rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+  .an-kpi-sub {
+    font-size: 0.68rem;
+    opacity: 0.9;
+    margin-top: 0.16rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .an-kpi-ico {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* ---- 3. Slim Date & Granularity Filter Bar ---- */
+  .an-filter-bar {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 13px;
+    padding: 0.55rem 0.85rem;
+    margin-bottom: 1rem;
+    box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+  .an-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+  .an-preset-btn {
+    padding: 0.28rem 0.72rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-decoration: none;
+    color: #475569;
+    background: #f1f5f9;
+    border: 1px solid transparent;
+    transition: all 0.15s ease;
+  }
+  .an-preset-btn:hover {
+    background: #e0e7ff;
+    color: #3730a3;
+  }
+  .an-preset-btn.active {
+    background: linear-gradient(135deg, #6366f1, #ec4899);
+    color: #fff;
+    box-shadow: 0 3px 10px rgba(99, 102, 241, 0.28);
+  }
+  .an-date-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .an-date-input {
+    font-size: 0.76rem;
+    font-weight: 600;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 0.26rem 0.5rem;
+    color: #1e293b;
+    background: #f8fafc;
+    height: 30px;
+  }
+  .an-date-input:focus {
+    outline: none;
+    border-color: #6366f1;
+    background: #fff;
+  }
+  .an-btn-apply {
+    height: 30px;
+    padding: 0 0.75rem;
+    border-radius: 8px;
+    border: none;
+    background: linear-gradient(135deg, #4f46e5, #7c3aed);
+    color: #fff;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .an-btn-apply:hover { filter: brightness(1.06); }
+  .an-btn-reset {
+    height: 30px;
+    padding: 0 0.6rem;
+    border-radius: 8px;
+    border: 1px solid #e2e8f0;
+    background: #fff;
+    color: #64748b;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+  }
+  .an-btn-reset:hover { background: #f8fafc; color: #0f172a; }
+
+  /* ---- 4. Luxury Colorful Graph Cards ---- */
+  .an-card {
+    background: #ffffff;
+    border-radius: 16px;
+    border: 1px solid #e2e8f0;
+    padding: 1rem 1.1rem;
+    height: 100%;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+    position: relative;
+    overflow: hidden;
+  }
+  .an-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 4px;
+    background: linear-gradient(90deg, #6366f1, #ec4899, #f59e0b);
+  }
+  .an-card-emerald::before { background: linear-gradient(90deg, #10b981, #06b6d4, #6366f1); }
+  .an-card-rainbow::before { background: linear-gradient(90deg, #f59e0b, #ec4899, #8b5cf6, #06b6d4); }
+  .an-card-sunset::before  { background: linear-gradient(90deg, #f43f5e, #fb923c, #facc15); }
+  .an-card-ocean::before   { background: linear-gradient(90deg, #0ea5e9, #6366f1, #a855f7); }
+  .an-card-pink::before    { background: linear-gradient(90deg, #ec4899, #a855f7, #6366f1); }
+
+  /* Dark Midnight Hero Graph Card */
+  .an-card-dark {
+    background: linear-gradient(145deg, #0f172a 0%, #1e1b4b 60%, #1e293b 100%);
+    border: 1px solid rgba(129, 140, 248, 0.25);
+    color: #fff;
+    box-shadow: 0 14px 32px rgba(15, 23, 42, 0.26);
+  }
+  .an-card-dark::before {
+    background: linear-gradient(90deg, #22d3ee, #818cf8, #f472b6, #fbbf24);
+  }
+  .an-card-dark .an-card-title { color: #f8fafc; }
+  .an-card-dark .an-card-sub   { color: #94a3b8; }
+
+  .an-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+  }
+  .an-card-title {
+    font-size: 0.94rem;
+    font-weight: 800;
+    color: #0f172a;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .an-title-dot {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.8rem;
+    color: #fff;
+    flex-shrink: 0;
+  }
+  .an-card-sub {
+    font-size: 0.72rem;
+    color: #64748b;
+    margin: 0.1rem 0 0;
+  }
+
+  /* Pill Toggles inside Graph Cards */
+  .an-toggle {
+    display: inline-flex;
+    background: #f1f5f9;
+    padding: 3px;
+    border-radius: 9px;
+    gap: 2px;
+  }
+  .an-card-dark .an-toggle {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .an-toggle button {
+    border: none;
+    background: transparent;
+    padding: 0.22rem 0.62rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #475569;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .an-card-dark .an-toggle button { color: #cbd5e1; }
+  .an-toggle button.active {
+    background: linear-gradient(135deg, #6366f1, #ec4899);
+    color: #fff;
+    box-shadow: 0 2px 8px rgba(99, 102, 241, 0.35);
+  }
+
+  /* Chart Canvas Containers */
+  .an-chart-box      { position: relative; height: 295px; width: 100%; }
+  .an-chart-box-tall { position: relative; height: 315px; width: 100%; }
+  .an-chart-box-sm   { position: relative; height: 235px; width: 100%; }
+  .an-chart-scroll {
+    max-height: 340px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 4px;
+  }
+  .an-chart-scroll::-webkit-scrollbar { width: 6px; }
+  .an-chart-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 99px; }
+  .an-chart-scroll-inner { position: relative; width: 100%; height: 270px; }
+
+  /* Top Selling Products Range Slider & CSV Export Controls */
+  .an-top-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .an-btn-csv {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.28rem 0.68rem;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #059669, #10b981);
+    color: #fff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.28);
+    transition: all 0.15s ease;
+    white-space: nowrap;
+  }
+  .an-btn-csv:hover {
+    color: #fff;
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+  }
+  .an-top-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    background: linear-gradient(90deg, #fffbeb 0%, #fdf2f8 50%, #eef2ff 100%);
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 0.38rem 0.68rem;
+    margin-bottom: 0.6rem;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: #334155;
+  }
+  .an-range-num {
+    width: 54px;
+    height: 26px;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    padding: 0 0.35rem;
+    font-size: 0.76rem;
+    font-weight: 800;
+    color: #4f46e5;
+    text-align: center;
+    background: #fff;
+    outline: none;
+  }
+  .an-range-num:focus {
+    border-color: #6366f1;
+    box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.16);
+  }
+  .an-range-slider {
+    flex: 1;
+    min-width: 90px;
+    height: 6px;
+    accent-color: #ec4899;
+    cursor: pointer;
+  }
+  .an-range-all-btn {
+    border: 1px solid #c7d2fe;
+    background: #ffffff;
+    color: #4f46e5;
+    font-size: 0.7rem;
+    font-weight: 800;
+    padding: 0.16rem 0.52rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.14s ease;
+    white-space: nowrap;
+  }
+  .an-range-all-btn:hover, .an-range-all-btn.active {
+    background: linear-gradient(135deg, #6366f1, #ec4899);
+    color: #fff;
+    border-color: transparent;
+  }
+
+  /* Payment / Combo Mini Pills below Donut / Polar */
+  .an-legend-pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.45rem;
+    margin-top: 0.65rem;
+  }
+  .an-lpill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    font-size: 0.73rem;
+    font-weight: 700;
+    padding: 0.26rem 0.65rem;
+    border-radius: 999px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    color: #1e293b;
+  }
+  .an-ldot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .an-empty {
+    height: 100%;
+    min-height: 220px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: #94a3b8;
+    font-size: 0.84rem;
+    font-weight: 600;
+    text-align: center;
+  }
+  .an-empty i { font-size: 2rem; opacity: 0.5; margin-bottom: 0.4rem; }
+
+  /* ---- 5. Bottom Compact Collapsible Quick Insights Strip ---- */
+  .an-insights-strip {
+    margin-top: 1rem;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 14px;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+    overflow: hidden;
+  }
+  .an-insights-bar {
+    width: 100%;
+    background: linear-gradient(90deg, #f8fafc 0%, #eef2ff 100%);
+    border: none;
+    padding: 0.62rem 1rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    cursor: pointer;
+    text-align: left;
+  }
+  .an-insights-bar:hover {
+    background: linear-gradient(90deg, #f1f5f9 0%, #e0e7ff 100%);
+  }
+  .an-insights-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .an-insights-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.76rem;
+    font-weight: 800;
+    color: #3730a3;
+    letter-spacing: 0.02em;
+  }
+  .an-mini-chip {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .chip-success { background: #dcfce7; color: #166534; }
+  .chip-warning { background: #fef3c7; color: #92400e; }
+  .chip-danger  { background: #ffe4e6; color: #9f1239; }
+  .chip-info    { background: #e0f2fe; color: #075985; }
+  .chip-primary { background: #e0e7ff; color: #3730a3; }
+
+  .an-insights-body {
+    display: none;
+    padding: 0.75rem 1rem 0.9rem;
+    border-top: 1px solid #e2e8f0;
+    background: #fcfdff;
+  }
+  .an-insights-body.open {
+    display: block;
+  }
+  .an-insight-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 10px;
+    margin-bottom: 0.4rem;
+    background: #fff;
+    border: 1px solid #f1f5f9;
+    font-size: 0.8rem;
+  }
+  .an-insight-row:last-child { margin-bottom: 0; }
+  .an-insight-dot {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.82rem;
+    flex-shrink: 0;
+  }
+  .an-insight-row strong {
+    color: #0f172a;
+    margin-right: 0.3rem;
+  }
+  .an-insight-row span {
+    color: #475569;
+  }
+
+  @media (max-width: 768px) {
+    .an-topbar { padding: 0.75rem 0.9rem; }
+    .an-kpi-val { font-size: 1.08rem; }
+    .an-chart-box, .an-chart-box-tall { height: 255px; }
+    .an-chart-box-sm { height: 215px; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="an-wrap">
+
+  {# ================= 1. TOP BAR + ALL BRANCHES / BRANCH-WISE SWITCHER ================= #}
+  <div class="an-topbar">
+    <div class="an-topbar-bg"></div>
+    <div class="an-title-row">
+      <div class="an-brand-title">
+        <span class="an-title-icon"><i class="bi bi-graph-up-arrow"></i></span>
+        <div>
+          <h1>Sales Analytics</h1>
+          <div class="an-scope-badge">
+            <i class="bi {% if selected_branch_obj %}bi-shop{% else %}bi-globe2{% endif %}"></i>
+            {% if selected_branch_obj %}
+              Branch View: {{ selected_branch_obj.name }}
+            {% else %}
+              All Branches Combined ({{ branches|length }})
+            {% endif %}
+            &nbsp;·&nbsp; {{ from_date }} to {{ to_date }}
+          </div>
+        </div>
+      </div>
+
+      {# Prominent All Branches + Sleek Custom Branch Picker Popover #}
+      <div class="an-branch-switcher">
+        <a href="?preset={{ preset }}&from_date={{ from_date }}&to_date={{ to_date }}&group_by={{ group_by }}"
+           class="an-br-pill {% if not selected_branch_id %}active-all{% endif %}">
+          <i class="bi bi-layers-fill"></i> All Branches
+        </a>
+
+        <div class="an-br-dd" id="branchPickerDropdown">
+          <button type="button"
+                  class="an-br-dd-btn {% if selected_branch_obj %}active-single{% endif %}"
+                  id="branchPickerBtn"
+                  aria-expanded="false"
+                  aria-haspopup="true">
+            <i class="bi bi-shop-window"></i>
+            <span>{% if selected_branch_obj %}{{ selected_branch_obj.name }}{% else %}Branch-Wise{% endif %}</span>
+            <i class="bi bi-chevron-down an-br-dd-chevron"></i>
+          </button>
+
+          <div class="an-br-dd-menu" id="branchPickerMenu" role="menu">
+            <div class="an-br-search-wrap">
+              <i class="bi bi-search"></i>
+              <input type="text" id="branchPickerSearch" class="an-br-search" placeholder="Search branch..." autocomplete="off">
+            </div>
+
+            <div class="an-br-list" id="branchPickerList">
+              <a href="?preset={{ preset }}&from_date={{ from_date }}&to_date={{ to_date }}&group_by={{ group_by }}"
+                 class="an-br-opt {% if not selected_branch_id %}active{% endif %}"
+                 data-name="all branches combined">
+                <span class="an-br-opt-left">
+                  <span class="an-br-opt-ico"><i class="bi bi-globe2"></i></span>
+                  <span class="an-br-opt-name">All Branches ({{ branches|length }})</span>
+                </span>
+                {% if not selected_branch_id %}
+                  <i class="bi bi-check-circle-fill an-br-opt-check"></i>
+                {% endif %}
+              </a>
+
+              <div class="an-br-divider"></div>
+
+              {% for b in branches %}
+                <a href="?branch_id={{ b.id }}&preset={{ preset }}&from_date={{ from_date }}&to_date={{ to_date }}&group_by={{ group_by }}"
+                   class="an-br-opt {% if selected_branch_id == b.id|stringformat:'s' %}active{% endif %}"
+                   data-name="{{ b.name|lower }}">
+                  <span class="an-br-opt-left">
+                    <span class="an-br-opt-ico"><i class="bi bi-shop"></i></span>
+                    <span class="an-br-opt-name">{{ b.name }}</span>
+                  </span>
+                  {% if selected_branch_id == b.id|stringformat:'s' %}
+                    <i class="bi bi-check-circle-fill an-br-opt-check"></i>
+                  {% endif %}
+                </a>
+              {% endfor %}
+
+              <div class="an-br-empty" id="branchPickerEmpty">No matching branch found</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {# ================= 2. SMALL COMPACT COLORFUL KPI CARDS AT THE TOP ================= #}
+  <div class="row g-2 an-kpi-row">
+    <div class="col-6 col-lg-3">
+      <div class="an-kpi an-kpi-sales">
+        <div class="an-kpi-text">
+          <div class="an-kpi-lbl">Total Sales</div>
+          <div class="an-kpi-val">₹{{ total_sales|floatformat:0 }}</div>
+          <div class="an-kpi-sub">Cash ₹{{ total_cash|floatformat:0 }} · Online ₹{{ total_online|floatformat:0 }}</div>
+        </div>
+        <span class="an-kpi-ico"><i class="bi bi-currency-rupee"></i></span>
+      </div>
+    </div>
+
+    <div class="col-6 col-lg-3">
+      <div class="an-kpi an-kpi-bills">
+        <div class="an-kpi-text">
+          <div class="an-kpi-lbl">Total Bills</div>
+          <div class="an-kpi-val">{{ total_bills }}</div>
+          <div class="an-kpi-sub">Avg Bill: ₹{{ avg_bill_value|floatformat:0 }}</div>
+        </div>
+        <span class="an-kpi-ico"><i class="bi bi-receipt"></i></span>
+      </div>
+    </div>
+
+    <div class="col-6 col-lg-3">
+      <div class="an-kpi an-kpi-items">
+        <div class="an-kpi-text">
+          <div class="an-kpi-lbl">Items Sold</div>
+          <div class="an-kpi-val">{{ total_items_sold }}</div>
+          <div class="an-kpi-sub">Units in {{ span_days }}d period</div>
+        </div>
+        <span class="an-kpi-ico"><i class="bi bi-bag-check-fill"></i></span>
+      </div>
+    </div>
+
+    <div class="col-6 col-lg-3">
+      <div class="an-kpi {% if growth_pct > 0 %}an-kpi-growth-up{% elif growth_pct < 0 %}an-kpi-growth-down{% else %}an-kpi-growth-flat{% endif %}">
+        <div class="an-kpi-text">
+          <div class="an-kpi-lbl">Growth vs Prev</div>
+          <div class="an-kpi-val">
+            {% if growth_pct is not None %}
+              {% if growth_pct > 0 %}+{% endif %}{{ growth_pct|floatformat:1 }}%
+            {% else %}
+              New
+            {% endif %}
+          </div>
+          <div class="an-kpi-sub">vs previous {{ span_days }} days</div>
+        </div>
+        <span class="an-kpi-ico">
+          <i class="bi {% if growth_pct > 0 %}bi-graph-up-arrow{% elif growth_pct < 0 %}bi-graph-down-arrow{% else %}bi-dash-lg{% endif %}"></i>
+        </span>
+      </div>
+    </div>
+  </div>
+
+  {# ================= 3. SLIM 1-ROW DATE & GROUP FILTER BAR ================= #}
+  <form method="get" action="" class="an-filter-bar">
+    {% if selected_branch_id %}
+      <input type="hidden" name="branch_id" value="{{ selected_branch_id }}">
+    {% endif %}
+
+    <div class="an-presets">
+      <a href="?preset=today{% if selected_branch_id %}&branch_id={{ selected_branch_id }}{% endif %}" class="an-preset-btn {% if preset == 'today' %}active{% endif %}">Today</a>
+      <a href="?preset=weekly{% if selected_branch_id %}&branch_id={{ selected_branch_id }}{% endif %}" class="an-preset-btn {% if preset == 'weekly' %}active{% endif %}">Weekly</a>
+      <a href="?preset=monthly{% if selected_branch_id %}&branch_id={{ selected_branch_id }}{% endif %}" class="an-preset-btn {% if preset == 'monthly' %}active{% endif %}">This Month</a>
+      <a href="?preset=30d{% if selected_branch_id %}&branch_id={{ selected_branch_id }}{% endif %}" class="an-preset-btn {% if preset == '30d' %}active{% endif %}">30 Days</a>
+      <a href="?preset=6m{% if selected_branch_id %}&branch_id={{ selected_branch_id }}{% endif %}" class="an-preset-btn {% if preset == '6m' %}active{% endif %}">6 Months</a>
+    </div>
+
+    <div class="an-date-controls">
+      <input type="hidden" name="preset" value="custom">
+      <input type="date" name="from_date" value="{{ from_date }}" class="an-date-input" aria-label="From Date">
+      <span class="text-muted fw-bold" style="font-size:0.74rem;">to</span>
+      <input type="date" name="to_date" value="{{ to_date }}" class="an-date-input" aria-label="To Date">
+
+      <button type="submit" class="an-btn-apply"><i class="bi bi-funnel-fill"></i> Apply</button>
+      <a href="{% url 'sales_analytics' %}" class="an-btn-reset" title="Reset Filters">Reset</a>
+    </div>
+  </form>
+
+  {# ================= 4. ROW 1: DARK HERO PULSE CHART + VIBRANT PAYMENT RING ================= #}
+  <div class="row g-3 mb-3">
+    <div class="col-12 col-xl-8">
+      <div class="an-card an-card-dark">
+        <div class="an-card-head">
+          <div>
+            <h2 class="an-card-title">
+              <span class="an-title-dot" style="background:linear-gradient(135deg,#22d3ee,#6366f1);"><i class="bi bi-activity"></i></span>
+              Revenue &amp; Bills Pulse
+            </h2>
+            <p class="an-card-sub">
+              {% if selected_branch_obj %}{{ selected_branch_obj.name }}{% else %}All Branches{% endif %} · Grouped by {{ effective_group|title }}
+            </p>
+          </div>
+          <div class="an-toggle" id="trendModeToggle">
+            <button type="button" class="active" data-mode="combo">Revenue + Bills</button>
+            <button type="button" data-mode="split">Cash vs Online</button>
+          </div>
+        </div>
+        <div class="an-chart-box-tall">
+          <canvas id="salesTrendChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-xl-4">
+      <div class="an-card an-card-emerald d-flex flex-column">
+        <div class="an-card-head">
+          <div>
+            <h2 class="an-card-title">
+              <span class="an-title-dot" style="background:linear-gradient(135deg,#10b981,#06b6d4);"><i class="bi bi-pie-chart-fill"></i></span>
+              Payment Split
+            </h2>
+            <p class="an-card-sub">Cash, Online &amp; Split mode share</p>
+          </div>
+        </div>
+        <div class="an-chart-box-sm flex-grow-1">
+          <canvas id="paymentSplitChart"></canvas>
+        </div>
+        <div class="an-legend-pills" id="paymentLegendPills"></div>
+      </div>
+    </div>
+  </div>
+
+  {# ================= 5. ROW 2: RAINBOW TOP PRODUCTS + ADAPTIVE BRANCH / GOAL GAUGE ================= #}
+  <div class="row g-3 mb-3">
+    <div class="col-12 col-xl-6">
+      <div class="an-card an-card-rainbow">
+        <div class="an-card-head">
+          <div>
+            <h2 class="an-card-title">
+              <span class="an-title-dot" style="background:linear-gradient(135deg,#f59e0b,#ec4899);"><i class="bi bi-trophy-fill"></i></span>
+              Top Selling Products
+            </h2>
+            <p class="an-card-sub">Choose Top 1 to any · Export branch-wise CSV for Excel filter</p>
+          </div>
+          <div class="an-top-actions">
+            <div class="an-toggle" id="topProdToggle">
+              <button type="button" class="active" data-mode="by_qty">By Qty</button>
+              <button type="button" data-mode="by_rev">By ₹</button>
+            </div>
+            <a href="?export=top_products_csv&sort=qty{% if selected_branch_id %}&branch_id={{ selected_branch_id }}{% endif %}&preset={{ preset }}&from_date={{ from_date }}&to_date={{ to_date }}"
+               class="an-btn-csv"
+               id="exportTopProductsCsvBtn"
+               title="Download all sold products with Branch column for Excel filtering">
+              <i class="bi bi-file-earmark-spreadsheet-fill"></i> Export CSV
+            </a>
+          </div>
+        </div>
+
+        {% if total_sold_products > 0 %}
+        <div class="an-top-toolbar">
+          <span>Top</span>
+          <input type="number"
+                 id="topProdNum"
+                 class="an-range-num"
+                 min="1"
+                 max="{{ total_sold_products }}"
+                 value="{% if total_sold_products < 10 %}{{ total_sold_products }}{% else %}10{% endif %}"
+                 aria-label="Top N Products">
+          <input type="range"
+                 id="topProdSlider"
+                 class="an-range-slider"
+                 min="1"
+                 max="{{ total_sold_products }}"
+                 value="{% if total_sold_products < 10 %}{{ total_sold_products }}{% else %}10{% endif %}"
+                 aria-label="Top Products Range">
+          <span class="text-muted" style="font-size:0.7rem;">of {{ total_sold_products }}</span>
+          <button type="button" class="an-range-all-btn" id="topProdAllBtn">All</button>
+        </div>
+        {% endif %}
+
+        <div class="an-chart-scroll">
+          <div class="an-chart-scroll-inner" id="topProductsInner">
+            <canvas id="topProductsChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-xl-6">
+      <div class="an-card an-card-ocean">
+        <div class="an-card-head">
+          <div>
+            <h2 class="an-card-title">
+              <span class="an-title-dot" style="background:linear-gradient(135deg,#0ea5e9,#6366f1);"><i class="bi {% if selected_branch_obj %}bi-speedometer2{% else %}bi-buildings-fill{% endif %}"></i></span>
+              {% if selected_branch_obj %}
+                {{ selected_branch_obj.name }} · Goal Meter
+              {% else %}
+                Branch-Wise Sales vs Goal
+              {% endif %}
+            </h2>
+            <p class="an-card-sub">
+              {% if selected_branch_obj %}
+                {% if selected_branch_goal %}
+                  Active goal ({{ selected_branch_goal.period_label }}) · ₹{{ selected_branch_goal.sales|floatformat:0 }} / ₹{{ selected_branch_goal.target|floatformat:0 }}
+                {% else %}
+                  No active sales goal set — showing Cash vs Online meter
+                {% endif %}
+              {% else %}
+                Click any branch pill at top to inspect its dedicated dashboard
+              {% endif %}
+            </p>
+          </div>
+        </div>
+        <div class="an-chart-box">
+          <canvas id="branchSalesChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {# ================= 6. ROW 3: GLOWING PEAK RADAR/SUNSET + COMBO POLAR AREA ================= #}
+  <div class="row g-3">
+    <div class="col-12 col-xl-7">
+      <div class="an-card an-card-sunset">
+        <div class="an-card-head">
+          <div>
+            <h2 class="an-card-title">
+              <span class="an-title-dot" style="background:linear-gradient(135deg,#f43f5e,#f59e0b);"><i class="bi bi-fire"></i></span>
+              Peak Days &amp; Rush Hours
+            </h2>
+            <p class="an-card-sub">Glowing weekday pulse &amp; hourly counter rush</p>
+          </div>
+          <div class="an-toggle" id="timingToggle">
+            <button type="button" class="active" data-mode="weekday">Weekday Radar</button>
+            <button type="button" data-mode="hours">Rush Hours</button>
+          </div>
+        </div>
+        <div class="an-chart-box">
+          <canvas id="peakTimingChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-12 col-xl-5">
+      <div class="an-card an-card-pink d-flex flex-column">
+        <div class="an-card-head">
+          <div>
+            <h2 class="an-card-title">
+              <span class="an-title-dot" style="background:linear-gradient(135deg,#ec4899,#8b5cf6);"><i class="bi bi-stars"></i></span>
+              Combo Offers vs Regular
+            </h2>
+            <p class="an-card-sub">Revenue &amp; volume impact of combo deals</p>
+          </div>
+        </div>
+        <div class="an-chart-box-sm flex-grow-1">
+          <canvas id="comboImpactChart"></canvas>
+        </div>
+        <div class="an-legend-pills" id="comboLegendPills"></div>
+      </div>
+    </div>
+  </div>
+
+  {# ================= 7. SLEEK COLLAPSIBLE BOTTOM QUICK INSIGHTS STRIP ================= #}
+  {% if suggestions %}
+  <div class="an-insights-strip">
+    <button type="button" class="an-insights-bar" id="insightsToggleBtn" aria-expanded="false">
+      <div class="an-insights-left">
+        <span class="an-insights-badge">
+          <i class="bi bi-lightbulb-fill text-warning"></i>
+          Quick Insights ({{ suggestions|length }})
+        </span>
+        {% for s in suggestions|slice:":4" %}
+          <span class="an-mini-chip chip-{{ s.tone }}">
+            <i class="bi {{ s.icon }}"></i> {{ s.title|truncatechars:28 }}
+          </span>
+        {% endfor %}
+      </div>
+      <span class="text-muted fw-bold" style="font-size:0.75rem;" id="insightsToggleLabel">
+        View Details <i class="bi bi-chevron-down ms-1"></i>
+      </span>
+    </button>
+
+    <div class="an-insights-body" id="quickInsightsBody">
+      {% for s in suggestions %}
+        <div class="an-insight-row">
+          <span class="an-insight-dot chip-{{ s.tone }}"><i class="bi {{ s.icon }}"></i></span>
+          <div>
+            <strong>{{ s.title }}:</strong>
+            <span>{{ s.text }}</span>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/vendor/chart.umd.min.js' %}"></script>
+<script>
+(function () {
+  const DATA = {{ chart_data_json|safe }};
+  if (!window.Chart) return;
+
+  Chart.defaults.font.family = "'Inter', 'Segoe UI', system-ui, sans-serif";
+  Chart.defaults.font.size = 12;
+  Chart.defaults.color = "#475569";
+
+  const fmtINR = (v) => "₹" + Number(v || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+  const fmtShort = (v) => {
+    const n = Number(v || 0);
+    if (n >= 10000000) return "₹" + (n / 10000000).toFixed(1) + "Cr";
+    if (n >= 100000) return "₹" + (n / 100000).toFixed(1) + "L";
+    if (n >= 1000) return "₹" + (n / 1000).toFixed(1) + "k";
+    return "₹" + Math.round(n);
+  };
+
+  function showEmpty(canvasId, msg, dark) {
+    const el = document.getElementById(canvasId);
+    if (!el || !el.parentElement) return;
+    el.parentElement.innerHTML =
+      '<div class="an-empty" style="' + (dark ? 'color:#94a3b8;' : '') + '">' +
+      '<i class="bi bi-bar-chart-line"></i><div>' + msg + '</div></div>';
+  }
+
+  /* ---- Custom Plugin 1: Center Text inside Doughnut / Speedometer ---- */
+  const centerTextPlugin = {
+    id: "centerTextPlugin",
+    afterDraw(chart) {
+      const cfg = chart.config.options.plugins.centerText;
+      if (!cfg) return;
+      const { ctx, chartArea } = chart;
+      if (!chartArea) return;
+      const cx = (chartArea.left + chartArea.right) / 2;
+      const cy = cfg.semi
+        ? chartArea.bottom - (chartArea.height * 0.24)
+        : (chartArea.top + chartArea.bottom) / 2;
+
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = cfg.mainColor || "#0f172a";
+      ctx.font = "800 " + (cfg.mainSize || 22) + "px 'Inter', 'Segoe UI', sans-serif";
+      ctx.fillText(cfg.main || "", cx, cy - (cfg.sub ? 8 : 0));
+
+      if (cfg.sub) {
+        ctx.fillStyle = cfg.subColor || "#64748b";
+        ctx.font = "700 " + (cfg.subSize || 11) + "px 'Inter', 'Segoe UI', sans-serif";
+        ctx.fillText(cfg.sub, cx, cy + 16);
+      }
+      ctx.restore();
+    }
+  };
+
+  /* ---- Custom Plugin 2: Direct Value Badges on Horizontal Bars ---- */
+  const hBarLabelPlugin = {
+    id: "hBarLabelPlugin",
+    afterDatasetsDraw(chart) {
+      const cfg = chart.config.options.plugins.hBarLabels;
+      if (!cfg || !cfg.labels) return;
+      const { ctx } = chart;
+      const meta = chart.getDatasetMeta(0);
+      if (!meta || !meta.data) return;
+
+      ctx.save();
+      ctx.font = "700 11px 'Inter', 'Segoe UI', sans-serif";
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#1e293b";
+
+      meta.data.forEach((bar, i) => {
+        const text = cfg.labels[i];
+        if (!text) return;
+        ctx.fillText(text, bar.x + 8, bar.y);
+      });
+      ctx.restore();
+    }
+  };
+
+  /* =====================================================================
+     1. DARK HERO: REVENUE & BILLS PULSE (Gradient Bars + Glowing Pink Line)
+     ===================================================================== */
+  let trendChart = null;
+  function buildTrendChart(mode) {
+    const canvas = document.getElementById("salesTrendChart");
+    if (!canvas) return;
+    if (!DATA.trend.labels.length) {
+      showEmpty("salesTrendChart", "No sales recorded in this date range", true);
+      return;
+    }
+    if (trendChart) trendChart.destroy();
+    const ctx = canvas.getContext("2d");
+
+    const revGrad = ctx.createLinearGradient(0, 0, 0, 300);
+    revGrad.addColorStop(0, "#22d3ee");
+    revGrad.addColorStop(0.5, "#6366f1");
+    revGrad.addColorStop(1, "#a855f7");
+
+    const cashGrad = ctx.createLinearGradient(0, 0, 0, 300);
+    cashGrad.addColorStop(0, "#34d399");
+    cashGrad.addColorStop(1, "#059669");
+
+    const onlineGrad = ctx.createLinearGradient(0, 0, 0, 300);
+    onlineGrad.addColorStop(0, "#38bdf8");
+    onlineGrad.addColorStop(1, "#6366f1");
+
+    const datasets = mode === "split"
+      ? [
+          {
+            type: "bar",
+            label: "Cash (₹)",
+            data: DATA.trend.cash,
+            backgroundColor: cashGrad,
+            borderRadius: 7,
+            maxBarThickness: 34,
+            stack: "pay"
+          },
+          {
+            type: "bar",
+            label: "Online (₹)",
+            data: DATA.trend.online,
+            backgroundColor: onlineGrad,
+            borderRadius: 7,
+            maxBarThickness: 34,
+            stack: "pay"
+          }
+        ]
+      : [
+          {
+            type: "bar",
+            label: "Revenue (₹)",
+            data: DATA.trend.revenue,
+            backgroundColor: revGrad,
+            hoverBackgroundColor: "#38bdf8",
+            borderRadius: 8,
+            maxBarThickness: 38,
+            yAxisID: "y",
+            order: 2
+          },
+          {
+            type: "line",
+            label: "Bills Count",
+            data: DATA.trend.bills,
+            borderColor: "#f472b6",
+            backgroundColor: "rgba(244, 114, 182, 0.16)",
+            borderWidth: 3,
+            tension: 0.38,
+            fill: false,
+            pointRadius: 5,
+            pointHoverRadius: 7,
+            pointBackgroundColor: "#fbbf24",
+            pointBorderColor: "#f472b6",
+            pointBorderWidth: 2,
+            yAxisID: "y1",
+            order: 1
+          }
+        ];
+
+    const scales = {
+      x: {
+        stacked: mode === "split",
+        grid: { display: false },
+        ticks: { color: "#cbd5e1", font: { weight: "600" } }
+      },
+      y: {
+        stacked: mode === "split",
+        beginAtZero: true,
+        grid: { color: "rgba(148, 163, 184, 0.14)" },
+        ticks: { color: "#94a3b8", callback: (v) => fmtShort(v) }
+      }
+    };
+    if (mode !== "split") {
+      scales.y1 = {
+        beginAtZero: true,
+        position: "right",
+        grid: { drawOnChartArea: false },
+        ticks: { color: "#f9a8d4", precision: 0 }
+      };
+    }
+
+    trendChart = new Chart(ctx, {
+      data: { labels: DATA.trend.labels, datasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: {
+            position: "top",
+            labels: { color: "#e2e8f0", usePointStyle: true, boxWidth: 9, font: { weight: "700" } }
+          },
+          tooltip: {
+            backgroundColor: "rgba(15, 23, 42, 0.94)",
+            borderColor: "rgba(129, 140, 248, 0.45)",
+            borderWidth: 1,
+            padding: 11,
+            callbacks: {
+              label: (c) => c.dataset.label.includes("₹")
+                ? ` ${c.dataset.label}: ${fmtINR(c.parsed.y)}`
+                : ` ${c.dataset.label}: ${c.parsed.y} bills`
+            }
+          }
+        },
+        scales
+      }
+    });
+  }
+  buildTrendChart("combo");
+
+  document.querySelectorAll("#trendModeToggle button").forEach((btn) => {
+    btn.addEventListener("click", function () {
+      document.querySelectorAll("#trendModeToggle button").forEach((b) => b.classList.remove("active"));
+      this.classList.add("active");
+      buildTrendChart(this.dataset.mode);
+    });
+  });
+
+  /* =====================================================================
+     2. VIBRANT PAYMENT SPLIT RING (With Center Total Plugin)
+     ===================================================================== */
+  (function () {
+    const totalPay = DATA.payment.revenue.reduce((a, b) => a + b, 0);
+    if (totalPay <= 0) {
+      showEmpty("paymentSplitChart", "No payments in selected period", false);
+      return;
+    }
+    const colors = ["#10b981", "#0ea5e9", "#a855f7"];
+    new Chart(document.getElementById("paymentSplitChart"), {
+      type: "doughnut",
+      data: {
+        labels: DATA.payment.labels,
+        datasets: [{
+          data: DATA.payment.revenue,
+          backgroundColor: colors,
+          borderColor: "#ffffff",
+          borderWidth: 4,
+          borderRadius: 8,
+          hoverOffset: 10
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        cutout: "68%",
+        plugins: {
+          legend: { display: false },
+          centerText: {
+            main: fmtShort(totalPay),
+            sub: "Total Collected",
+            mainColor: "#0f172a",
+            subColor: "#64748b",
+            mainSize: 21
+          },
+          tooltip: {
+            backgroundColor: "#0f172a",
+            padding: 10,
+            callbacks: {
+              label: (c) => {
+                const pct = ((c.parsed / totalPay) * 100).toFixed(1);
+                return ` ${c.label}: ${fmtINR(c.parsed)} (${pct}% · ${DATA.payment.counts[c.dataIndex]} bills)`;
+              }
+            }
+          }
+        }
+      },
+      plugins: [centerTextPlugin]
+    });
+
+    const pillBox = document.getElementById("paymentLegendPills");
+    if (pillBox) {
+      pillBox.innerHTML = DATA.payment.labels.map((lbl, i) => {
+        const val = DATA.payment.revenue[i] || 0;
+        const pct = totalPay ? Math.round((val / totalPay) * 100) : 0;
+        return `<span class="an-lpill"><span class="an-ldot" style="background:${colors[i]};"></span>${lbl}: ${fmtShort(val)} (${pct}%)</span>`;
+      }).join("");
+    }
+  })();
+
+  /* =====================================================================
+     3. RAINBOW TOP SELLING PRODUCTS (Horizontal Gradient Bars + Labels)
+     ===================================================================== */
+  let topProdChart = null;
+  const RAINBOW_PAIRS = [
+    ["#f59e0b", "#ef4444"],
+    ["#ec4899", "#8b5cf6"],
+    ["#6366f1", "#06b6d4"],
+    ["#10b981", "#14b8a6"],
+    ["#f97316", "#facc15"],
+    ["#a855f7", "#ec4899"],
+    ["#0ea5e9", "#3b82f6"],
+    ["#22c55e", "#84cc16"],
+    ["#e11d48", "#fb7185"],
+    ["#4f46e5", "#7c3aed"]
+  ];
+
+  let topProdMode = "by_qty";
+  const topNumInput = document.getElementById("topProdNum");
+  const topSlider = document.getElementById("topProdSlider");
+  const topAllBtn = document.getElementById("topProdAllBtn");
+  const topInner = document.getElementById("topProductsInner");
+  const csvBtn = document.getElementById("exportTopProductsCsvBtn");
+
+  function getTopLimit(totalCount) {
+    if (!totalCount) return 0;
+    const raw = topNumInput ? parseInt(topNumInput.value, 10) : 10;
+    if (isNaN(raw) || raw < 1) return Math.min(10, totalCount);
+    return Math.min(raw, totalCount);
+  }
+
+  function syncTopControls(val, totalCount) {
+    const clamped = Math.max(1, Math.min(val, totalCount));
+    if (topNumInput) topNumInput.value = clamped;
+    if (topSlider) topSlider.value = clamped;
+    if (topAllBtn) topAllBtn.classList.toggle("active", clamped >= totalCount);
+  }
+
+  function buildTopProducts(mode) {
+    topProdMode = mode;
+    const src = DATA.top_products[mode];
+    const canvas = document.getElementById("topProductsChart");
+    if (!canvas) return;
+    const totalCount = src.labels.length;
+    if (!totalCount) {
+      showEmpty("topProductsChart", "No product sales in this period", false);
+      return;
+    }
+
+    const limit = getTopLimit(totalCount);
+    syncTopControls(limit, totalCount);
+
+    const labels = src.labels.slice(0, limit);
+    const values = src.values.slice(0, limit);
+    const revenues = src.revenues ? src.revenues.slice(0, limit) : [];
+    const qtys = src.qtys ? src.qtys.slice(0, limit) : [];
+
+    // Grow chart height dynamically when viewing > 8 products so bars never squish
+    if (topInner) {
+      topInner.style.height = Math.max(265, labels.length * 32) + "px";
+    }
+
+    // Update CSV export sort param to match active toggle (qty vs rev)
+    if (csvBtn) {
+      const url = new URL(csvBtn.href, window.location.origin);
+      url.searchParams.set("sort", mode === "by_rev" ? "rev" : "qty");
+      csvBtn.href = url.pathname + url.search;
+    }
+
+    if (topProdChart) topProdChart.destroy();
+    const ctx = canvas.getContext("2d");
+
+    const bgColors = labels.map((_, idx) => {
+      const g = ctx.createLinearGradient(0, 0, 420, 0);
+      const pair = RAINBOW_PAIRS[idx % RAINBOW_PAIRS.length];
+      g.addColorStop(0, pair[0]);
+      g.addColorStop(1, pair[1]);
+      return g;
+    });
+
+    const directLabels = labels.map((_, i) =>
+      mode === "by_qty"
+        ? `${values[i]} pcs (${fmtShort(revenues[i])})`
+        : `${fmtShort(values[i])} (${qtys[i]} pcs)`
+    );
+
+    const maxVal = Math.max(...values, 1);
+
+    topProdChart = new Chart(ctx, {
+      type: "bar",
+      data: {
+        labels: labels.map((l, i) => `#${i + 1} ${l}`),
+        datasets: [{
+          label: mode === "by_qty" ? "Units Sold" : "Revenue (₹)",
+          data: values,
+          backgroundColor: bgColors,
+          borderRadius: 8,
+          barThickness: 20
+        }]
+      },
+      options: {
+        indexAxis: "y",
+        responsive: true,
+        maintainAspectRatio: false,
+        layout: { padding: { right: 98 } },
+        plugins: {
+          legend: { display: false },
+          hBarLabels: { labels: directLabels },
+          tooltip: {
+            backgroundColor: "#0f172a",
+            padding: 10,
+            callbacks: {
+              label: (c) => {
+                const i = c.dataIndex;
+                return mode === "by_qty"
+                  ? ` Sold: ${values[i]} pcs (${fmtINR(revenues[i])})`
+                  : ` Revenue: ${fmtINR(values[i])} (${qtys[i]} pcs)`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            beginAtZero: true,
+            suggestedMax: maxVal * 1.12,
+            grid: { color: "rgba(148,163,184,0.14)" },
+            ticks: { callback: (v) => mode === "by_rev" ? fmtShort(v) : v }
+          },
+          y: {
+            grid: { display: false },
+            ticks: { color: "#1e293b", font: { weight: "700", size: 11 } }
+          }
+        }
+      },
+      plugins: [hBarLabelPlugin]
+    });
+  }
+  buildTopProducts("by_qty");
+
+  document.querySelectorAll("#topProdToggle button").forEach((btn) => {
+    btn.addEventListener("click", function () {
+      document.querySelectorAll("#topProdToggle button").forEach((b) => b.classList.remove("active"));
+      this.classList.add("active");
+      buildTopProducts(this.dataset.mode);
+    });
+  });
+
+  if (topSlider) {
+    topSlider.addEventListener("input", function () {
+      if (topNumInput) topNumInput.value = this.value;
+      buildTopProducts(topProdMode);
+    });
+  }
+  if (topNumInput) {
+    topNumInput.addEventListener("change", function () {
+      buildTopProducts(topProdMode);
+    });
+    topNumInput.addEventListener("keyup", function (e) {
+      if (e.key === "Enter") buildTopProducts(topProdMode);
+    });
+  }
+  if (topAllBtn) {
+    topAllBtn.addEventListener("click", function () {
+      const totalCount = DATA.top_products[topProdMode].labels.length;
+      if (totalCount > 0) {
+        syncTopControls(totalCount, totalCount);
+        buildTopProducts(topProdMode);
+      }
+    });
+  }
+
+  /* =====================================================================
+     4. ADAPTIVE BRANCH CHART:
+        - All Branches -> Multi-Color Vibrant Bars + Dashed Goal Target Line
+        - Single Branch -> 180° Semi-Circle Goal Speedometer Gauge!
+     ===================================================================== */
+  (function () {
+    const sel = DATA.selected_branch || {};
+    const canvas = document.getElementById("branchSalesChart");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+
+    if (sel.is_single) {
+      if (sel.goal_target > 0) {
+        const achieved = Math.max(sel.goal_sales || 0, 0);
+        const remaining = Math.max(sel.goal_target - achieved, 0);
+        const pct = Math.round(sel.goal_percent || 0);
+        const gaugeGrad = ctx.createLinearGradient(0, 0, 320, 0);
+        if (pct >= 80) {
+          gaugeGrad.addColorStop(0, "#10b981");
+          gaugeGrad.addColorStop(1, "#06b6d4");
+        } else if (pct >= 40) {
+          gaugeGrad.addColorStop(0, "#f59e0b");
+          gaugeGrad.addColorStop(1, "#6366f1");
+        } else {
+          gaugeGrad.addColorStop(0, "#f43f5e");
+          gaugeGrad.addColorStop(1, "#f97316");
+        }
+
+        new Chart(ctx, {
+          type: "doughnut",
+          data: {
+            labels: ["Achieved Sales", "Remaining Goal"],
+            datasets: [{
+              data: [achieved, remaining > 0 ? remaining : 0.001],
+              backgroundColor: [gaugeGrad, "#e2e8f0"],
+              borderWidth: 0,
+              borderRadius: 10
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            rotation: -90,
+            circumference: 180,
+            cutout: "74%",
+            plugins: {
+              legend: { position: "bottom", labels: { usePointStyle: true, font: { weight: "700" } } },
+              centerText: {
+                semi: true,
+                main: pct + "%",
+                sub: fmtShort(achieved) + " of " + fmtShort(sel.goal_target),
+                mainColor: "#0f172a",
+                subColor: "#475569",
+                mainSize: 32,
+                subSize: 12
+              },
+              tooltip: {
+                backgroundColor: "#0f172a",
+                callbacks: { label: (c) => ` ${c.label}: ${fmtINR(c.parsed)}` }
+              }
+            }
+          },
+          plugins: [centerTextPlugin]
+        });
+      } else {
+        // No active goal set for this single branch -> Cash vs Online Semi Gauge
+        const cashVal = DATA.payment.revenue[0] || 0;
+        const onlineVal = (DATA.payment.revenue[1] || 0) + (DATA.payment.revenue[2] || 0);
+        const tot = cashVal + onlineVal;
+        if (tot <= 0) {
+          showEmpty("branchSalesChart", "No sales recorded for " + sel.name, false);
+          return;
+        }
+        new Chart(ctx, {
+          type: "doughnut",
+          data: {
+            labels: ["Cash Sales", "Online / Split"],
+            datasets: [{
+              data: [cashVal, onlineVal],
+              backgroundColor: ["#10b981", "#6366f1"],
+              borderWidth: 3,
+              borderColor: "#fff",
+              borderRadius: 8
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            rotation: -90,
+            circumference: 180,
+            cutout: "72%",
+            plugins: {
+              legend: { position: "bottom", labels: { usePointStyle: true, font: { weight: "700" } } },
+              centerText: {
+                semi: true,
+                main: fmtShort(tot),
+                sub: sel.name + " Revenue",
+                mainColor: "#0f172a",
+                subColor: "#64748b",
+                mainSize: 26
+              }
+            }
+          },
+          plugins: [centerTextPlugin]
+        });
+      }
+      return;
+    }
+
+    // ALL BRANCHES MODE: Multi-color vibrant bars + dashed Goal Line
+    if (!DATA.branches.labels.length) {
+      showEmpty("branchSalesChart", "No branches configured", false);
+      return;
+    }
+    const barColors = DATA.branches.labels.map((_, idx) => {
+      const g = ctx.createLinearGradient(0, 0, 0, 280);
+      const pair = RAINBOW_PAIRS[(idx + 2) % RAINBOW_PAIRS.length];
+      g.addColorStop(0, pair[0]);
+      g.addColorStop(1, pair[1]);
+      return g;
+    });
+
+    const ds = [{
+      type: "bar",
+      label: "Branch Revenue (₹)",
+      data: DATA.branches.revenue,
+      backgroundColor: barColors,
+      borderRadius: 9,
+      maxBarThickness: 46,
+      order: 2
+    }];
+    if (DATA.branches.goals.some((g) => g > 0)) {
+      ds.push({
+        type: "line",
+        label: "Active Goal Target (₹)",
+        data: DATA.branches.goals,
+        borderColor: "#f43f5e",
+        backgroundColor: "#f43f5e",
+        borderDash: [6, 4],
+        borderWidth: 2.5,
+        pointRadius: 5,
+        pointBackgroundColor: "#fbbf24",
+        pointBorderColor: "#f43f5e",
+        tension: 0.25,
+        order: 1
+      });
+    }
+
+    new Chart(ctx, {
+      data: { labels: DATA.branches.labels, datasets: ds },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: "top", labels: { usePointStyle: true, font: { weight: "700" } } },
+          tooltip: {
+            backgroundColor: "#0f172a",
+            padding: 10,
+            callbacks: {
+              label: (c) => {
+                const i = c.dataIndex;
+                return c.dataset.label.includes("Revenue")
+                  ? ` Revenue: ${fmtINR(c.parsed.y)} (${DATA.branches.bills[i]} bills)`
+                  : ` Active Goal: ${fmtINR(c.parsed.y)}`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: { grid: { display: false }, ticks: { color: "#1e293b", font: { weight: "700" } } },
+          y: {
+            beginAtZero: true,
+            grid: { color: "rgba(148,163,184,0.14)" },
+            ticks: { callback: (v) => fmtShort(v) }
+          }
+        }
+      }
+    });
+  })();
+
+  /* =====================================================================
+     5. PEAK DAYS (Glowing Radar) & RUSH HOURS (Sunset Gradient Bars)
+     ===================================================================== */
+  let timingChart = null;
+  function buildTimingChart(mode) {
+    const canvas = document.getElementById("peakTimingChart");
+    if (!canvas) return;
+    const isWeek = mode === "weekday";
+    const src = isWeek ? DATA.weekday : DATA.hours;
+    const total = src.revenue.reduce((a, b) => a + b, 0);
+    if (total <= 0) {
+      showEmpty("peakTimingChart", "No billing timing data in this period", false);
+      return;
+    }
+    if (timingChart) timingChart.destroy();
+    const ctx = canvas.getContext("2d");
+
+    if (isWeek) {
+      // Glowing Executive Radar Chart
+      const radGrad = ctx.createRadialGradient(180, 140, 15, 180, 140, 140);
+      radGrad.addColorStop(0, "rgba(236, 72, 153, 0.55)");
+      radGrad.addColorStop(0.6, "rgba(139, 92, 246, 0.35)");
+      radGrad.addColorStop(1, "rgba(6, 182, 212, 0.22)");
+
+      timingChart = new Chart(ctx, {
+        type: "radar",
+        data: {
+          labels: src.labels,
+          datasets: [{
+            label: "Sales Revenue (₹)",
+            data: src.revenue,
+            backgroundColor: radGrad,
+            borderColor: "#ec4899",
+            borderWidth: 3,
+            pointBackgroundColor: ["#f59e0b","#ec4899","#8b5cf6","#06b6d4","#10b981","#f43f5e","#6366f1"],
+            pointBorderColor: "#fff",
+            pointBorderWidth: 2,
+            pointRadius: 5.5,
+            pointHoverRadius: 8
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: "#0f172a",
+              padding: 10,
+              callbacks: {
+                label: (c) => ` ${c.label}: ${fmtINR(c.parsed.r)} (${src.bills[c.dataIndex]} bills)`
+              }
+            }
+          },
+          scales: {
+            r: {
+              beginAtZero: true,
+              grid: { color: "rgba(99, 102, 241, 0.16)" },
+              angleLines: { color: "rgba(236, 72, 153, 0.16)" },
+              pointLabels: { color: "#1e293b", font: { weight: "800", size: 12 } },
+              ticks: { display: false }
+            }
+          }
+        }
+      });
+    } else {
+      // Sunset Gradient Peak Hours Vertical Bars
+      const sunGrad = ctx.createLinearGradient(0, 0, 0, 270);
+      sunGrad.addColorStop(0, "#f43f5e");
+      sunGrad.addColorStop(0.5, "#fb923c");
+      sunGrad.addColorStop(1, "#facc15");
+
+      timingChart = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: src.labels,
+          datasets: [{
+            label: "Hourly Revenue (₹)",
+            data: src.revenue,
+            backgroundColor: sunGrad,
+            borderRadius: 7,
+            maxBarThickness: 28
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: "#0f172a",
+              padding: 10,
+              callbacks: {
+                label: (c) => ` ${fmtINR(c.parsed.y)} (${src.bills[c.dataIndex]} bills)`
+              }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: "#334155", font: { weight: "700", size: 11 } } },
+            y: {
+              beginAtZero: true,
+              grid: { color: "rgba(148,163,184,0.14)" },
+              ticks: { callback: (v) => fmtShort(v) }
+            }
+          }
+        }
+      });
+    }
+  }
+  buildTimingChart("weekday");
+
+  document.querySelectorAll("#timingToggle button").forEach((btn) => {
+    btn.addEventListener("click", function () {
+      document.querySelectorAll("#timingToggle button").forEach((b) => b.classList.remove("active"));
+      this.classList.add("active");
+      buildTimingChart(this.dataset.mode);
+    });
+  });
+
+  /* =====================================================================
+     6. COMBO OFFERS vs REGULAR (Vibrant Polar Area Petals)
+     ===================================================================== */
+  (function () {
+    const tot = DATA.combo.revenue.reduce((a, b) => a + b, 0);
+    if (tot <= 0) {
+      showEmpty("comboImpactChart", "No item sales in selected period", false);
+      return;
+    }
+    const petalColors = ["rgba(99, 102, 241, 0.78)", "rgba(236, 72, 153, 0.82)"];
+    const borderColors = ["#4f46e5", "#db2777"];
+
+    new Chart(document.getElementById("comboImpactChart"), {
+      type: "polarArea",
+      data: {
+        labels: DATA.combo.labels,
+        datasets: [{
+          data: DATA.combo.revenue,
+          backgroundColor: petalColors,
+          borderColor: borderColors,
+          borderWidth: 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            backgroundColor: "#0f172a",
+            padding: 10,
+            callbacks: {
+              label: (c) => {
+                const i = c.dataIndex;
+                const pct = ((c.parsed.r / tot) * 100).toFixed(1);
+                return ` ${c.label}: ${fmtINR(c.parsed.r)} (${pct}% · ${DATA.combo.qty[i]} pcs)`;
+              }
+            }
+          }
+        },
+        scales: {
+          r: {
+            grid: { color: "rgba(148, 163, 184, 0.22)" },
+            ticks: { display: false }
+          }
+        }
+      }
+    });
+
+    const pillBox = document.getElementById("comboLegendPills");
+    if (pillBox) {
+      pillBox.innerHTML = DATA.combo.labels.map((lbl, i) => {
+        const rev = DATA.combo.revenue[i] || 0;
+        const qty = DATA.combo.qty[i] || 0;
+        return `<span class="an-lpill"><span class="an-ldot" style="background:${borderColors[i]};"></span>${lbl}: ${fmtShort(rev)} · ${qty} pcs</span>`;
+      }).join("");
+    }
+  })();
+
+  /* ---- Custom Branch Picker Popover + Live Search ---- */
+  const brDd = document.getElementById("branchPickerDropdown");
+  const brBtn = document.getElementById("branchPickerBtn");
+  const brSearch = document.getElementById("branchPickerSearch");
+  const brList = document.getElementById("branchPickerList");
+  const brEmpty = document.getElementById("branchPickerEmpty");
+
+  if (brDd && brBtn) {
+    brBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      const isOpen = brDd.classList.toggle("open");
+      brBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+      if (isOpen && brSearch) {
+        brSearch.value = "";
+        brSearch.dispatchEvent(new Event("input"));
+        setTimeout(() => brSearch.focus(), 40);
+      }
+    });
+
+    document.addEventListener("click", function (e) {
+      if (!brDd.contains(e.target)) {
+        brDd.classList.remove("open");
+        brBtn.setAttribute("aria-expanded", "false");
+      }
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") {
+        brDd.classList.remove("open");
+        brBtn.setAttribute("aria-expanded", "false");
+      }
+    });
+  }
+
+  if (brSearch && brList) {
+    brSearch.addEventListener("input", function () {
+      const q = this.value.trim().toLowerCase();
+      let visible = 0;
+      brList.querySelectorAll(".an-br-opt").forEach((item) => {
+        const name = item.dataset.name || "";
+        const match = !q || name.includes(q);
+        item.style.display = match ? "flex" : "none";
+        if (match) visible++;
+      });
+      if (brEmpty) brEmpty.style.display = visible === 0 ? "block" : "none";
+    });
+  }
+
+  /* ---- Collapsible Bottom Quick Insights Toggle ---- */
+  const toggleBtn = document.getElementById("insightsToggleBtn");
+  const bodyEl = document.getElementById("quickInsightsBody");
+  const lblEl = document.getElementById("insightsToggleLabel");
+  if (toggleBtn && bodyEl) {
+    toggleBtn.addEventListener("click", function () {
+      const open = bodyEl.classList.toggle("open");
+      toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (lblEl) {
+        lblEl.innerHTML = open
+          ? 'Hide Details <i class="bi bi-chevron-up ms-1"></i>'
+          : 'View Details <i class="bi bi-chevron-down ms-1"></i>';
+      }
+    });
+  }
+})();
+</script>
+{% endblock %}

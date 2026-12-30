@@ -22,15 +22,20 @@
                 </ul>
             </div>
             {% endif %}
-            <form method="post">
+            <form method="post" id="productMainForm">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{{ next_url }}">
 
                 {% if is_admin %}
                 <!-- Admin: Full product editing -->
                 <div class="mb-3">
-                    <label class="form-label small fw-bold text-muted">Product Name</label>
+                    <label class="form-label small fw-bold text-muted">Product Name <span class="text-danger">*</span></label>
                     {{ form.name }}
+                    {% if form.name.errors %}
+                    <div class="text-danger x-small mt-1 fw-bold error-message">
+                        <i class="bi bi-exclamation-circle-fill me-1"></i>{{ form.name.errors.0 }}
+                    </div>
+                    {% endif %}
                 </div>
                 <div class="mb-3">
                     <label class="form-label small fw-bold text-muted">Barcode</label>
@@ -250,12 +255,34 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
 
-    const editForm = document.querySelector('form');
+    const editForm = document.getElementById('productMainForm');
+    const nameInput = document.getElementById('id_name');
+    if (nameInput) {
+        nameInput.addEventListener('input', function() {
+            if (this.value.trim()) {
+                this.classList.remove('is-invalid');
+                const existingErr = this.parentElement && this.parentElement.querySelector('.error-message');
+                if (existingErr) existingErr.remove();
+            }
+        });
+    }
     if (editForm) {
         editForm.addEventListener('submit', function(e) {
             // Clear prior error messages
             editForm.querySelectorAll('.error-message').forEach(el => el.remove());
             editForm.querySelectorAll('.is-invalid').forEach(el => el.classList.remove('is-invalid'));
+
+            // Validate mandatory Product Name (block empty or spaces-only)
+            if (nameInput && !nameInput.value.trim()) {
+                e.preventDefault();
+                nameInput.classList.add('is-invalid');
+                const errDiv = document.createElement('div');
+                errDiv.className = 'text-danger x-small mt-1 error-message fw-bold';
+                errDiv.innerHTML = '<i class="bi bi-exclamation-circle-fill me-1"></i>Product name is required and cannot be blank.';
+                nameInput.after(errDiv);
+                nameInput.focus();
+                return;
+            }
 
             // Validate stock update quantity if a type is selected
             if (updateTypeSelect && updateQtyInput && !updateQtyInput.disabled) {

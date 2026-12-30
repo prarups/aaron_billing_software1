@@ -1230,6 +1230,152 @@ class AttendanceTestCase(TestCase):
         self.assertEqual(res_adv_old.status_code, 302)
         self.assertFalse(SalaryAdvance.objects.filter(user=self.staff, month=old_month, year=old_year).exists())
 
+    def test_salary_advance_partial_settlement_when_payable_salary_is_less(self):
+        """
+        Regression test:
+        Salary advance of Rs.5,000 must NOT be marked fully settled when payable salary is only Rs.4,354.
+        It must be marked 'partially_settled' with settled_amount=4354.00 and remaining_amount=646.00.
+        """
+        from unittest.mock import patch
+        fixed_today = datetime.date(2026, 12, 10)
+        self.staff.date_of_joining = datetime.date(2026, 1, 1)
+        self.staff.save(update_fields=['date_of_joining'])
+        self.client.login(username="owner_user", password="testpassword")
+
+        with patch('attendance.views.timezone.localdate', return_value=fixed_today):
+            # 1. Give Rs.5,000 advance in Nov 2026
+            adv = SalaryAdvance.objects.create(
+                user=self.staff,
+                month=11,
+                year=2026,
+                amount=Decimal('5000.00'),
+                date_given=datetime.date(2026, 11, 10),
+                payment_mode='cash',
+                status='pending',
+                created_by=self.owner,
+            )
+            # 2. Nov 2026 payroll ends up with payable net_salary = Rs.4,354.00 only
+            nov_payroll = MonthlyPayroll.objects.create(
+                user=self.staff,
+                month=11,
+                year=2026,
+                base_salary=Decimal('30000.00'),
+                deductions=Decimal('25646.00'),
+                net_salary=Decimal('4354.00'),
+                status='draft',
+            )
+
+            # 3. Mark Nov payroll PAID
+            self.client.get(reverse('attendance:mark_payroll_paid', args=[nov_payroll.id]))
+            adv.refresh_from_db()
+            self.assertEqual(adv.status, 'partially_settled')
+            self.assertEqual(adv.settled_amount, Decimal('4354.00'))
+            self.assertEqual(adv.remaining_amount, Decimal('646.00'))
+
+            # 4. Hitting mark_payroll_paid again must be idempotent (must NOT double-settle remaining Rs.646)
+            self.client.get(reverse('attendance:mark_payroll_paid', args=[nov_payroll.id]))
+            adv.refresh_from_db()
+            self.assertEqual(adv.status, 'partially_settled')
+            self.assertEqual(adv.settled_amount, Decimal('4354.00'))
+            self.assertEqual(adv.remaining_amount, Decimal('646.00'))
+
+            # 5. Salary Advances KPIs reconcile exactly: Total=5000, Settled=4354, Pending/Due=646
+            adv_res = self.client.get(reverse('attendance:salary_advance_list'), {'month': 11, 'year': 2026})
+            self.assertEqual(adv_res.status_code, 200)
+            self.assertEqual(adv_res.context['total_given'], Decimal('5000.00'))
+            self.assertEqual(adv_res.context['total_settled'], Decimal('4354.00'))
+            self.assertEqual(adv_res.context['total_pending'], Decimal('646.00'))
+            self.assertContains(adv_res, 'Partially Settled')
+
+            # 6. Deleting a partially settled advance must be blocked
+            self.client.post(reverse('attendance:salary_advance_delete', args=[adv.pk]))
+            self.assertTrue(SalaryAdvance.objects.filter(pk=adv.pk).exists())
+
+            # 7. Next month (Dec 2026) new advance is blocked due to Rs.646.00 unsettled prior balance
+            res_dec_block = self.client.post(reverse('attendance:salary_advance_create'), {
+                'user_id': self.staff.id,
+                'month': 12,
+                'year': 2026,
+                'amount': '1000.00',
+                'date_given': '2026-12-10',
+                'payment_mode': 'cash',
+            })
+            self.assertEqual(res_dec_block.status_code, 302)
+            self.assertEqual(SalaryAdvance.objects.filter(user=self.staff, month=12, year=2026).count(), 0)
+
+            # 8. Dec 2026 Pay Slips draft shows Rs.646.00 carryover prior due and deducts from balance payout
+            dec_payroll = MonthlyPayroll.objects.create(
+                user=self.staff,
+                month=12,
+                year=2026,
+                base_salary=Decimal('30000.00'),
+                deductions=Decimal('20000.00'),
+                net_salary=Decimal('10000.00'),
+                status='draft',
+            )
+            ps_dec = self.client.get(reverse('attendance:pay_slips'), {'month': 12, 'year': 2026})
+            self.assertEqual(ps_dec.status_code, 200)
+            staff_dec_p = next(p for p in ps_dec.context['payrolls'] if p.user_id == self.staff.id)
+            self.assertEqual(staff_dec_p.prior_advance_amount, Decimal('646.00'))
+            self.assertEqual(staff_dec_p.balance_payout, Decimal('9354.00'))
+
+            # 9. Marking Dec 2026 payroll PAID automatically settles the remaining Rs.646.00 on Nov's advance!
+            self.client.get(reverse('attendance:mark_payroll_paid', args=[dec_payroll.id]))
+            adv.refresh_from_db()
+            self.assertEqual(adv.status, 'settled')
+            self.assertEqual(adv.settled_amount, Decimal('5000.00'))
+            self.assertEqual(adv.remaining_amount, Decimal('0.00'))
+
+    def test_salary_advance_partial_settlement_fifo_zero_salary_bulk_and_manual_recovery(self):
+        self.client.login(username="owner_user", password="testpassword")
+
+        # Case A: Two advances (3000 + 2000 = 5000) vs net_salary = 4354 via mark_all_payrolls_paid (FIFO)
+        adv1 = SalaryAdvance.objects.create(
+            user=self.staff, month=10, year=2026, amount=Decimal('3000.00'),
+            date_given=datetime.date(2026, 10, 5), payment_mode='cash', status='pending', created_by=self.owner,
+        )
+        adv2 = SalaryAdvance.objects.create(
+            user=self.staff, month=10, year=2026, amount=Decimal('2000.00'),
+            date_given=datetime.date(2026, 10, 15), payment_mode='upi', status='pending', created_by=self.owner,
+        )
+        MonthlyPayroll.objects.create(
+            user=self.staff, month=10, year=2026,
+            base_salary=Decimal('30000.00'), deductions=Decimal('25646.00'),
+            net_salary=Decimal('4354.00'), status='draft',
+        )
+        # Case B: Zero payable salary -> advance stays 'pending' with settled_amount = 0.00
+        adv_zero = SalaryAdvance.objects.create(
+            user=self.owner, month=10, year=2026, amount=Decimal('5000.00'),
+            date_given=datetime.date(2026, 10, 10), payment_mode='cash', status='pending', created_by=self.owner,
+        )
+        MonthlyPayroll.objects.create(
+            user=self.owner, month=10, year=2026,
+            base_salary=Decimal('30000.00'), deductions=Decimal('30000.00'),
+            net_salary=Decimal('0.00'), status='draft',
+        )
+
+        self.client.post(reverse('attendance:mark_all_payrolls_paid'), {'month': 10, 'year': 2026})
+        adv1.refresh_from_db()
+        adv2.refresh_from_db()
+        adv_zero.refresh_from_db()
+
+        self.assertEqual(adv1.status, 'settled')
+        self.assertEqual(adv1.settled_amount, Decimal('3000.00'))
+        self.assertEqual(adv2.status, 'partially_settled')
+        self.assertEqual(adv2.settled_amount, Decimal('1354.00'))
+        self.assertEqual(adv2.remaining_amount, Decimal('646.00'))
+        self.assertEqual(adv_zero.status, 'pending')
+        self.assertEqual(adv_zero.settled_amount, Decimal('0.00'))
+        self.assertEqual(adv_zero.remaining_amount, Decimal('5000.00'))
+
+        # Case C: Direct balance recovery settles the remaining Rs.646.00 on adv2
+        self.client.post(reverse('attendance:salary_advance_settle_balance', args=[adv2.pk]))
+        adv2.refresh_from_db()
+        self.assertEqual(adv2.status, 'settled')
+        self.assertEqual(adv2.settled_amount, Decimal('2000.00'))
+        self.assertEqual(adv2.remaining_amount, Decimal('0.00'))
+        self.assertIn('646.00', adv2.notes)
+
 
 
 

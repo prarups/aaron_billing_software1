@@ -727,6 +727,7 @@
                             <select name="status_adv" class="form-select sa-select w-100" onchange="this.form.submit()">
                                 <option value="">All Status</option>
                                 <option value="pending" {% if status_adv == 'pending' %}selected{% endif %}>Given · To Adjust</option>
+                                <option value="partially_settled" {% if status_adv == 'partially_settled' %}selected{% endif %}>Partially Settled</option>
                                 <option value="settled" {% if status_adv == 'settled' %}selected{% endif %}>Settled in Salary</option>
                             </select>
                         </div>
@@ -786,7 +787,13 @@
                                     {% endif %}
                                 </td>
                                 <td class="fw-semibold text-dark text-nowrap">{{ adv.date_given|date:"d M Y" }}</td>
-                                <td class="fw-bold text-danger text-nowrap" style="font-variant-numeric: tabular-nums;">₹ {{ adv.amount|floatformat:2 }}</td>
+                                <td class="fw-bold text-danger text-nowrap" style="font-variant-numeric: tabular-nums;">
+                                    <div>₹ {{ adv.amount|floatformat:2 }}</div>
+                                    {% if adv.status == 'partially_settled' %}
+                                        <div class="text-success fw-semibold" style="font-size: 0.65rem;">Settled: ₹ {{ adv.settled_amount|floatformat:2 }}</div>
+                                        <div class="text-danger fw-bold" style="font-size: 0.65rem;">Due: ₹ {{ adv.remaining_amount|floatformat:2 }}</div>
+                                    {% endif %}
+                                </td>
                                 <td>
                                     {% if adv.payment_mode == 'cash' %}
                                         <span class="sa-mode-pill sa-mode-cash"><i class="bi bi-cash"></i> Cash</span>
@@ -801,13 +808,30 @@
                                 </td>
                                 <td>
                                     {% if adv.status == 'settled' %}
-                                        <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background-color: #d1fae5; color: #047857; border: 1px solid #a7f3d0; font-size: 0.65rem;" title="Adjusted &amp; equalized when this month's Pay Slip was marked Paid"><i class="bi bi-check-circle-fill me-1"></i>Settled in Salary</span>
+                                        <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background-color: #d1fae5; color: #047857; border: 1px solid #a7f3d0; font-size: 0.65rem;" title="Adjusted &amp; equalized in salary / recovered"><i class="bi bi-check-circle-fill me-1"></i>Settled in Salary</span>
+                                    {% elif adv.status == 'partially_settled' %}
+                                        <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background-color: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; font-size: 0.65rem;" title="Payable salary covered ₹{{ adv.settled_amount|floatformat:2 }} of ₹{{ adv.amount|floatformat:2 }}; ₹{{ adv.remaining_amount|floatformat:2 }} still due"><i class="bi bi-pie-chart-fill me-1"></i>Partially Settled (₹{{ adv.remaining_amount|floatformat:2 }} Due)</span>
                                     {% else %}
                                         <span class="badge rounded-pill px-2.5 py-1 fw-bold" style="background-color: #fef3c7; color: #b45309; border: 1px solid #fde68a; font-size: 0.65rem;" title="Advance already given to staff; waiting to be adjusted when this month's Pay Slip is marked Paid"><i class="bi bi-cash-coin me-1"></i>Given · To Adjust</span>
                                     {% endif %}
                                 </td>
                                 <td class="pe-3 text-end text-nowrap">
-                                    {% if adv.status == 'pending' %}
+                                    {% if adv.status == 'partially_settled' %}
+                                    <form method="post" action="{% url 'attendance:salary_advance_settle_balance' adv.pk %}" class="d-inline" onsubmit="return confirm('Mark remaining balance of ₹{{ adv.remaining_amount|floatformat:2 }} as directly recovered &amp; settled?');">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-xs btn-outline-success rounded-pill px-2 py-0.5 fw-bold" style="font-size: 0.68rem;" title="Mark remaining ₹{{ adv.remaining_amount|floatformat:2 }} recovered">
+                                            <i class="bi bi-check2-circle me-0.5"></i>Recover
+                                        </button>
+                                    </form>
+                                    {% elif adv.status == 'pending' %}
+                                        {% if adv.user_id in paid_user_ids_month %}
+                                        <form method="post" action="{% url 'attendance:salary_advance_settle_balance' adv.pk %}" class="d-inline me-1" onsubmit="return confirm('Mark full unsettled advance of ₹{{ adv.remaining_amount|floatformat:2 }} as directly recovered &amp; settled?');">
+                                            {% csrf_token %}
+                                            <button type="submit" class="btn btn-xs btn-outline-success rounded-pill px-2 py-0.5 fw-bold" style="font-size: 0.68rem;" title="Mark ₹{{ adv.remaining_amount|floatformat:2 }} recovered">
+                                                <i class="bi bi-check2-circle me-0.5"></i>Recover
+                                            </button>
+                                        </form>
+                                        {% endif %}
                                     <form method="post" action="{% url 'attendance:salary_advance_delete' adv.pk %}" class="d-inline" onsubmit="return confirm('Delete this pending advance of ₹{{ adv.amount }}?');">
                                         {% csrf_token %}
                                         <button type="submit" class="btn btn-xs btn-outline-danger rounded-pill px-2 py-0.5 fw-bold" style="font-size: 0.7rem;" title="Delete pending advance">

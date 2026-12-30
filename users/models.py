@@ -7,26 +7,28 @@ from django.conf import settings
 
 def generate_employee_id_for_user(user):
     prefix = "AR"
-    from django.db.models import Max
-    # Find the max sequence number for this prefix
-    max_emp = User.objects.filter(employee_id__startswith=prefix).aggregate(Max('employee_id'))['employee_id__max']
-    
-    next_seq = 1
-    if max_emp:
-        try:
-            # Extract the numeric suffix
-            num_str = max_emp[len(prefix):]
-            seq = int(num_str)
-            next_seq = seq + 1
-        except (ValueError, IndexError):
-            pass
-            
+    existing_ids = list(
+        User.objects.filter(employee_id__startswith=prefix).values_list('employee_id', flat=True)
+    )
+    existing_set = set(existing_ids)
+
+    max_seq = 0
+    for eid in existing_ids:
+        if not eid:
+            continue
+        suffix = eid[len(prefix):]
+        if suffix.isdigit():
+            seq = int(suffix)
+            if seq > max_seq:
+                max_seq = seq
+
+    next_seq = max_seq + 1
     candidate = f"{prefix}{next_seq:04d}"
     # Ensure uniqueness in case of race conditions or gaps
-    while User.objects.filter(employee_id=candidate).exists():
+    while candidate in existing_set or User.objects.filter(employee_id=candidate).exists():
         next_seq += 1
         candidate = f"{prefix}{next_seq:04d}"
-        
+
     return candidate
 
 
@@ -58,10 +60,11 @@ class CustomRole(models.Model):
             
         super().save(*args, **kwargs)
         
-        # Propagate changes to all users assigned to this role
+        # Invalidate cached custom roles map and propagate changes to all users assigned to this role
         try:
             from django.apps import apps
             User = apps.get_model('users', 'User')
+            User._global_custom_role_map = None
             User.objects.filter(role=self.code).update(
                 has_pos_access=self.has_pos_access,
                 has_attendance_access=self.has_attendance_access,
@@ -226,6 +229,58 @@ class User(AbstractUser):
         return self.role == 'sales_staff'
 
     @property
+    def is_system_admin(self):
+        """True only for built-in Admin / Superuser accounts (excludes CustomRoles)."""
+        return bool(self.is_superuser or self.role in ['owner', 'admin'])
+
+    @property
+    def is_regional_manager(self):
+        """True for built-in Regional Manager role or any CustomRole with Regional Manager dashboard access."""
+        if self.role == 'regional_manager' or self.dashboard_access == 'regional_manager':
+            return True
+        crole = self._get_custom_role_obj()
+        if crole and crole.dashboard_access == 'regional_manager':
+            return True
+        return False
+
+    @property
+    def can_access_pos(self):
+        """
+        Whether this user is permitted to access the Billing & POS interface and create bills.
+        Built-in Admins/Superusers always have access.
+        All other users (Custom Roles & built-in non-admin roles) strictly obey user.has_pos_access
+        (which stays synced when CustomRole settings are updated in Role Management).
+        """
+        if self.is_system_admin:
+            return True
+        return bool(self.has_pos_access)
+
+    @property
+    def can_access_attendance(self):
+        """
+        Whether this user is permitted to access the HR & Attendance portal.
+        Built-in Admins/Superusers always have access.
+        All other users strictly obey user.has_attendance_access.
+        """
+        if self.is_system_admin:
+            return True
+        return bool(self.has_attendance_access)
+
+    @property
+    def can_edit_bills(self):
+        """
+        Whether this user is permitted to edit existing generated bills.
+        Built-in Admins/Superusers always have edit rights.
+        Sales Staff never have bill edit rights.
+        Managers and Custom Roles strictly obey user.has_bill_edit_rights.
+        """
+        if self.is_system_admin:
+            return True
+        if self.role == 'sales_staff':
+            return False
+        return bool(self.has_bill_edit_rights)
+
+    @property
     def role_display(self):
         choices_dict = dict(self.ROLE_CHOICES)
         if self.role in choices_dict:
@@ -298,8 +353,18 @@ class User(AbstractUser):
         if self.grace_period_minutes is None:
             self.grace_period_minutes = 15
 
-        # Sync permissions & dashboard access from CustomRole if exists
-        if self.role:
+        # Sync permissions & dashboard access from CustomRole on user creation or role change
+        update_fields = kwargs.get('update_fields')
+        should_sync_role = False
+        if self.role and not update_fields:
+            if self._state.adding or not self.pk:
+                should_sync_role = True
+            else:
+                prev_role = User.objects.filter(pk=self.pk).values_list('role', flat=True).first()
+                if prev_role != self.role:
+                    should_sync_role = True
+
+        if should_sync_role:
             try:
                 crole = CustomRole.objects.get(code=self.role)
                 self.has_pos_access = crole.has_pos_access
@@ -314,6 +379,12 @@ class User(AbstractUser):
                     self.dashboard_access = 'manager'
                 elif self.role == 'sales_staff':
                     self.dashboard_access = 'staff'
+                    self.has_bill_edit_rights = False
+                    self.has_product_rights = False
+
+        if self.role == 'sales_staff' and not update_fields:
+            self.has_bill_edit_rights = False
+            self.has_product_rights = False
                 
         super().save(*args, **kwargs)
         if self.active_branch and not self.has_all_branches and not self.branches.filter(id=self.active_branch.id).exists():
@@ -347,6 +418,7 @@ def audit_user_save(sender, instance, created, **kwargs):
 
 @receiver(post_delete, sender=CustomRole)
 def custom_role_deleted(sender, instance, **kwargs):
+    User._global_custom_role_map = None
     RoleShiftPolicy.objects.filter(role=instance.code).delete()
 
 @receiver(post_delete, sender=User)

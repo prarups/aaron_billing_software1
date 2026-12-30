@@ -13,6 +13,11 @@ from decimal import Decimal, ROUND_HALF_UP
 
 @login_required
 def pos_index(request):
+    is_authorized_edit = request.user.can_edit_bills and 'pos_edit_cart' in request.session
+    if not request.user.can_access_pos and not is_authorized_edit:
+        messages.error(request, "You do not have permission to access the POS billing interface.")
+        return redirect('portal_choice')
+
     # Auto-initialize active branch if None
     if not request.user.active_branch:
         accessible = request.user.get_accessible_branches()
@@ -64,6 +69,8 @@ def pos_index(request):
 @login_required
 def search_products(request):
     """Dynamic AJAX product search for the POS page. Loads matches instantly."""
+    if not (request.user.can_access_pos or request.user.can_edit_bills):
+        return JsonResponse({'error': 'You do not have POS access permission.'}, status=403)
     from django.db.models import Q
     query = request.GET.get('q', '').strip()
     if not query:
@@ -91,6 +98,8 @@ def search_products(request):
 
 @login_required
 def get_product_by_barcode(request):
+    if not (request.user.can_access_pos or request.user.can_edit_bills):
+        return JsonResponse({'error': 'You do not have POS access permission.'}, status=403)
     barcode = request.GET.get('barcode')
     if not barcode:
         return JsonResponse({'error': 'No barcode provided'}, status=400)
@@ -157,8 +166,8 @@ def process_bill(request):
                     bill = get_object_or_404(Bill, id=editing_bill_id)
                     
                     # Double-check authorization to edit
-                    can_edit = request.user.is_superuser or request.user.is_owner() or getattr(request.user, 'has_bill_edit_rights', False)
-                    is_newly_created = request.session.get('newly_created_bill_id') == bill.id
+                    can_edit = request.user.can_edit_bills
+                    is_newly_created = request.user.can_access_pos and (request.session.get('newly_created_bill_id') == bill.id)
                     if not (can_edit or is_newly_created):
                         return JsonResponse({'error': 'Unauthorized to edit this bill.'}, status=403)
                     
@@ -196,6 +205,8 @@ def process_bill(request):
                     bill.retail_price = 0
 
                 else:
+                    if not request.user.can_access_pos:
+                        return JsonResponse({'error': 'You do not have POS access to generate new bills.'}, status=403)
                     # Create a new Bill
                     bill = Bill.objects.create(
                         branch=request.user.active_branch,
@@ -454,8 +465,8 @@ def update_customer_details(request, bill_id):
 def edit_bill_back(request, bill_id):
     bill = get_object_or_404(Bill, id=bill_id)
     
-    # Permission check: allow superusers, owners, admins, managers, or users with explicit edit rights
-    can_edit = request.user.is_superuser or request.user.is_owner() or request.user.is_manager() or getattr(request.user, 'has_bill_edit_rights', False) or request.user.role in ['owner', 'admin', 'manager', 'general_manager', 'assistant_manager', 'regional_manager']
+    # Permission check: strictly enforce Bill Edit Rights (built-in admins always allowed)
+    can_edit = request.user.can_edit_bills
 
     # Check permissions (branch ownership & access)
     accessible_branches = request.user.get_accessible_branches()
@@ -463,22 +474,21 @@ def edit_bill_back(request, bill_id):
         if bill.branch not in accessible_branches:
             return HttpResponse("Unauthorized to edit this bill.", status=403)
 
-    # Auto-switch active branch for owners/managers editing a bill belonging to another accessible branch
+    # For users without Bill Edit Rights, only allow immediate edit of a bill they just created in POS today
+    is_newly_created = request.user.can_access_pos and (request.session.get('newly_created_bill_id') == bill.id)
+
+    if not can_edit:
+        if not is_newly_created:
+            return HttpResponse("You do not have permission to edit existing bills.", status=403)
+        from django.utils import timezone
+        if bill.created_at.date() != timezone.now().date():
+            return HttpResponse("Editing is only allowed on the same day the bill was created.", status=403)
+
+    # Auto-switch active branch for authorized users editing a bill belonging to another accessible branch
     if bill.branch and request.user.active_branch != bill.branch:
         if request.user.is_superuser or request.user.is_owner() or bill.branch in accessible_branches:
             request.user.active_branch = bill.branch
             request.user.save()
-
-    # For non-admin staff, enforce same-day and immediate session restrictions
-    from_pos = request.GET.get('from_pos') == 'true'
-    is_newly_created = request.session.get('newly_created_bill_id') == bill.id
-
-    if not can_edit:
-        from django.utils import timezone
-        if bill.created_at.date() != timezone.now().date():
-            return HttpResponse("Editing is only allowed on the same day the bill was created.", status=403)
-        if not (from_pos or is_newly_created):
-            return HttpResponse("Editing is only allowed immediately after generating the bill.", status=403)
             
     bill_items = list(bill.items.select_related('product').all())
     product_ids = [item.product_id for item in bill_items]
@@ -555,8 +565,8 @@ def bill_detail(request, bill_id):
     # or sales staff immediately after creating the bill in this session.
     from_pos = request.GET.get('from_pos') == 'true'
     newly_created_id = request.session.get('newly_created_bill_id')
-    can_edit_rights = request.user.is_superuser or request.user.is_owner() or request.user.is_manager() or getattr(request.user, 'has_bill_edit_rights', False) or request.user.role in ['owner', 'admin', 'manager', 'general_manager', 'assistant_manager', 'regional_manager']
-    allow_edit = can_edit_rights or (newly_created_id == bill.id)
+    can_edit_rights = request.user.can_edit_bills
+    allow_edit = can_edit_rights or (request.user.can_access_pos and newly_created_id == bill.id)
     
     # Build items list with barcode formatting for Code39 font
     items = list(items)

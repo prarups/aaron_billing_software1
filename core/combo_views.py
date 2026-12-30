@@ -1,12 +1,61 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.http import JsonResponse, HttpResponse
+from django.http import JsonResponse
+from django.urls import reverse
 from django.db import transaction
 from django.db.models import Q
 from django.core.paginator import Paginator
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from core.models import Branch, Product, ProductRegistry, ComboGroup, ComboTier
+
+
+def _parse_and_validate_tiers(tier_quantities, tier_prices):
+    """
+    Parse submitted tier_quantity[] and tier_price[] arrays safely.
+    Returns (valid_tiers, duplicate_qtys, submitted_tiers, tier_error).
+    """
+    valid_tiers = []
+    submitted_tiers = []
+    seen_qtys = set()
+    duplicate_qtys = []
+    tier_error = None
+
+    for qty_str, price_str in zip(tier_quantities, tier_prices):
+        q_raw = (qty_str or '').strip()
+        p_raw = (price_str or '').strip()
+        if not q_raw and not p_raw:
+            continue
+        submitted_tiers.append({'quantity': q_raw, 'price': p_raw})
+        if not q_raw or not p_raw:
+            tier_error = tier_error or "Both Quantity and Price are required for every combo tier."
+            continue
+        try:
+            qty = int(q_raw)
+        except (ValueError, TypeError):
+            tier_error = tier_error or "Combo tier quantity must be a valid whole number greater than 0."
+            continue
+        try:
+            price = Decimal(p_raw)
+        except (ValueError, TypeError, InvalidOperation):
+            tier_error = tier_error or "Combo price must be a valid number greater than 0."
+            continue
+
+        if qty <= 0:
+            tier_error = tier_error or "Combo tier quantity must be greater than 0."
+            continue
+        if price <= 0:
+            tier_error = tier_error or "Combo price must be greater than 0."
+            continue
+
+        if qty in seen_qtys:
+            if qty not in duplicate_qtys:
+                duplicate_qtys.append(qty)
+        else:
+            seen_qtys.add(qty)
+            valid_tiers.append((qty, price))
+
+    return valid_tiers, duplicate_qtys, submitted_tiers, tier_error
 
 def check_combo_barcode_overlap(request, target_branch_ids, selected_barcodes, is_active, exclude_combo_id=None):
     if not selected_barcodes or not is_active:
@@ -74,14 +123,15 @@ def calculate_optimal_combo_price(item_prices, tiers_list):
 
 @login_required
 def combo_list(request):
-    branches = request.user.get_accessible_branches().order_by('name')
+    branches_list = list(request.user.get_accessible_branches().order_by('name'))
+    request.user._accessible_branches_list_cache = branches_list
     selected_branch_id = request.GET.get('branch', '')
     q = request.GET.get('q', '').strip()
     
     if request.user.is_owner():
         combos = ComboGroup.objects.all()
     else:
-        combos = ComboGroup.objects.filter(branches__in=branches).distinct()
+        combos = ComboGroup.objects.filter(branches__in=branches_list).distinct()
         
     if selected_branch_id:
         combos = combos.filter(branches=selected_branch_id)
@@ -101,10 +151,10 @@ def combo_list(request):
     return render(request, 'core/combo_list.html', {
         'page_obj': page_obj,
         'combos': page_obj.object_list,
-        'branches': branches,
+        'branches': branches_list,
         'selected_branch_id': selected_branch_id,
         'q': q,
-        'total_branches_count': branches.count(),
+        'total_branches_count': len(branches_list),
     })
 
 @login_required
@@ -116,11 +166,21 @@ def combo_create(request):
     
     branches = request.user.get_accessible_branches().order_by('name')
     
+    submitted_name = ''
+    submitted_is_active = True
+    selected_branch_ids = set()
+    selected_products = []
+    applied_to_all = False
+    submitted_tiers = None
+
     if request.method == 'POST':
         name = request.POST.get('name', '').strip()
         is_active = request.POST.get('is_active') == 'on'
+        submitted_name = name
+        submitted_is_active = is_active
         
         apply_to_all = request.POST.get('apply_to_all_branches') == 'on'
+        applied_to_all = apply_to_all
         selected_branches = request.POST.getlist('selected_branches')
         selected_barcodes = request.POST.getlist('products')
         
@@ -133,20 +193,16 @@ def combo_create(request):
             target_branch_ids = set(branches.values_list('id', flat=True))
         else:
             for bid_str in selected_branches:
-                if bid_str:
+                if bid_str and bid_str.isdigit():
                     target_branch_ids.add(int(bid_str))
+        selected_branch_ids = target_branch_ids
+        if selected_barcodes:
+            selected_products = list(
+                Product.objects.filter(barcode__in=selected_barcodes).values('name', 'barcode').distinct()
+            )
         
-        # Collect valid tiers
-        valid_tiers = []
-        for qty_str, price_str in zip(tier_quantities, tier_prices):
-            if qty_str and price_str:
-                try:
-                    qty = int(qty_str)
-                    price = Decimal(price_str)
-                    if qty > 0 and price >= 0:
-                        valid_tiers.append((qty, price))
-                except (ValueError, TypeError):
-                    pass
+        # Collect & validate tiers (price > 0, qty > 0, unique quantities)
+        valid_tiers, duplicate_qtys, submitted_tiers, tier_error = _parse_and_validate_tiers(tier_quantities, tier_prices)
 
         if not name:
             messages.error(request, "Combo Name is required.")
@@ -154,8 +210,16 @@ def combo_create(request):
             messages.error(request, "Please select at least one branch for availability.")
         elif not selected_barcodes:
             messages.error(request, "Please select at least one product for the combo offer.")
+        elif tier_error:
+            messages.error(request, tier_error)
+        elif duplicate_qtys:
+            dup_str = ", ".join(f"{q} pcs" for q in duplicate_qtys)
+            messages.error(
+                request,
+                f"Duplicate quantity milestone(s) found ({dup_str}). Each pricing tier must have a unique quantity."
+            )
         elif is_active and not valid_tiers:
-            messages.error(request, "An active combo offer must have at least one valid pricing tier (Quantity > 0 and Price >= 0).")
+            messages.error(request, "An active combo offer must have at least one valid pricing tier (Quantity > 0 and Price > 0).")
         elif check_combo_barcode_overlap(request, target_branch_ids, selected_barcodes, is_active):
             pass
         else:
@@ -178,10 +242,14 @@ def combo_create(request):
             return redirect('combo_list')
             
     return render(request, 'core/combo_form.html', {
+        'combo': None,
         'branches': branches,
-        'selected_branch_ids': set(),
-        'selected_products': [],
-        'applied_to_all': False,
+        'selected_branch_ids': selected_branch_ids,
+        'selected_products': selected_products,
+        'applied_to_all': applied_to_all,
+        'submitted_name': submitted_name,
+        'submitted_is_active': submitted_is_active,
+        'submitted_tiers': submitted_tiers,
         'title': 'Create Combo Offer'
     })
 
@@ -202,12 +270,18 @@ def combo_edit(request, pk):
     applied_to_all = len(combo_branch_ids) >= len(all_branch_ids) and all_branch_ids.issubset(combo_branch_ids)
     
     selected_products = combo.products.values('name', 'barcode').distinct()
+    submitted_name = combo.name
+    submitted_is_active = combo.is_active
+    submitted_tiers = None
     
     if request.method == 'POST':
         name = request.POST.get('name', '').strip()
         is_active = request.POST.get('is_active') == 'on'
+        submitted_name = name
+        submitted_is_active = is_active
         
         apply_to_all = request.POST.get('apply_to_all_branches') == 'on'
+        applied_to_all = apply_to_all
         selected_branches = request.POST.getlist('selected_branches')
         selected_barcodes = request.POST.getlist('products')
         
@@ -220,20 +294,16 @@ def combo_edit(request, pk):
             target_branch_ids = set(branches.values_list('id', flat=True))
         else:
             for bid_str in selected_branches:
-                if bid_str:
+                if bid_str and bid_str.isdigit():
                     target_branch_ids.add(int(bid_str))
+        combo_branch_ids = target_branch_ids
+        if selected_barcodes:
+            selected_products = list(
+                Product.objects.filter(barcode__in=selected_barcodes).values('name', 'barcode').distinct()
+            )
         
-        # Collect valid tiers
-        valid_tiers = []
-        for qty_str, price_str in zip(tier_quantities, tier_prices):
-            if qty_str and price_str:
-                try:
-                    qty = int(qty_str)
-                    price = Decimal(price_str)
-                    if qty > 0 and price >= 0:
-                        valid_tiers.append((qty, price))
-                except (ValueError, TypeError):
-                    pass
+        # Collect & validate tiers (price > 0, qty > 0, unique quantities)
+        valid_tiers, duplicate_qtys, submitted_tiers, tier_error = _parse_and_validate_tiers(tier_quantities, tier_prices)
 
         if not name:
             messages.error(request, "Combo Name is required.")
@@ -241,8 +311,16 @@ def combo_edit(request, pk):
             messages.error(request, "Please select at least one branch for availability.")
         elif not selected_barcodes:
             messages.error(request, "Please select at least one product for the combo offer.")
+        elif tier_error:
+            messages.error(request, tier_error)
+        elif duplicate_qtys:
+            dup_str = ", ".join(f"{q} pcs" for q in duplicate_qtys)
+            messages.error(
+                request,
+                f"Duplicate quantity milestone(s) found ({dup_str}). Each pricing tier must have a unique quantity."
+            )
         elif is_active and not valid_tiers:
-            messages.error(request, "An active combo offer must have at least one valid pricing tier (Quantity > 0 and Price >= 0).")
+            messages.error(request, "An active combo offer must have at least one valid pricing tier (Quantity > 0 and Price > 0).")
         elif check_combo_barcode_overlap(request, target_branch_ids, selected_barcodes, is_active, exclude_combo_id=combo.id):
             pass
         else:
@@ -279,6 +357,9 @@ def combo_edit(request, pk):
         'selected_branch_ids': combo_branch_ids,
         'selected_products': selected_products,
         'applied_to_all': applied_to_all,
+        'submitted_name': submitted_name,
+        'submitted_is_active': submitted_is_active,
+        'submitted_tiers': submitted_tiers,
         'title': f'Edit Combo: {combo.name}'
     })
 

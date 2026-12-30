@@ -242,6 +242,12 @@
                         <span class="text-muted">Balance Payout (After Advance):</span>
                         <strong class="text-success">₹ {{ my_balance_payout|floatformat:2 }}</strong>
                     </div>
+                    {% if my_advance_shortfall > 0 %}
+                    <div class="d-flex justify-content-between mb-2 pb-1.5 border-bottom" style="font-size: 0.75rem;">
+                        <span class="text-danger fw-semibold">Unsettled Advance Balance Due:</span>
+                        <strong class="text-danger">₹ {{ my_advance_shortfall|floatformat:2 }}</strong>
+                    </div>
+                    {% endif %}
                     {% endif %}
                     {% if my_advances %}
                         <div class="list-group list-group-flush" style="font-size: 0.72rem;">
@@ -249,10 +255,15 @@
                                 <div class="list-group-item d-flex justify-content-between align-items-center px-0 py-1.5">
                                     <div>
                                         <strong class="text-dark">₹ {{ adv.amount|floatformat:2 }}</strong>
+                                        {% if adv.status == 'partially_settled' %}
+                                            <span class="text-danger d-block fw-semibold" style="font-size: 0.64rem;">Settled: ₹ {{ adv.settled_amount|floatformat:2 }} &middot; Due: ₹ {{ adv.remaining_amount|floatformat:2 }}</span>
+                                        {% endif %}
                                         <span class="text-muted d-block" style="font-size: 0.65rem;">{{ adv.date_given|date:"d M Y" }} &middot; {{ adv.get_payment_mode_display }}{% if adv.notes %} &middot; {{ adv.notes|truncatechars:25 }}{% endif %}</span>
                                     </div>
                                     {% if adv.status == 'settled' %}
                                         <span class="badge rounded-pill px-2 py-0.5" style="background-color: #d1fae5; color: #047857; font-size: 0.62rem;">Settled in Salary</span>
+                                    {% elif adv.status == 'partially_settled' %}
+                                        <span class="badge rounded-pill px-2 py-0.5" style="background-color: #fee2e2; color: #b91c1c; font-size: 0.62rem;">Partially Settled</span>
                                     {% else %}
                                         <span class="badge rounded-pill px-2 py-0.5" style="background-color: #fef3c7; color: #b45309; font-size: 0.62rem;">Given · To Adjust</span>
                                     {% endif %}

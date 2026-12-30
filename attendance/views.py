@@ -85,7 +85,7 @@ def is_owner(user):
 def is_manager_or_owner(user):
     if not user or not user.is_authenticated:
         return False
-    if user.is_superuser or user.is_owner() or user.role == 'regional_manager':
+    if user.is_superuser or user.is_owner() or user.is_regional_manager:
         return True
     return user.is_manager()
 
@@ -1751,28 +1751,62 @@ def pay_slips_view(request):
         user__is_active=True
     ).aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
 
-    # Attach same-month internal advance & balance payout for UI display only (official pay slip stays untouched)
+    # Attach internal advance, carryover due, balance payout & shortfall for UI display only (official pay slip stays untouched)
     page_payrolls = list(page_obj.object_list)
     page_user_ids = [p.user_id for p in page_payrolls]
-    if page_user_ids and total_advances_month > 0:
-        adv_map = {
-            row['user_id']: (row['total'] or Decimal('0.00'))
+    adv_map = {}
+    prior_due_map = {}
+    if page_user_ids:
+        if total_advances_month > 0:
             for row in SalaryAdvance.objects.filter(
                 user_id__in=page_user_ids,
                 month=selected_month,
                 year=selected_year
-            ).values('user_id').annotate(total=Sum('amount'))
-        }
-    else:
-        adv_map = {}
+            ).values('user_id').annotate(
+                total=Sum('amount'),
+                settled=Sum('settled_amount')
+            ):
+                tot = row['total'] or Decimal('0.00')
+                set_amt = row['settled'] or Decimal('0.00')
+                adv_map[row['user_id']] = {
+                    'total': tot,
+                    'settled': set_amt,
+                    'unsettled': max(Decimal('0.00'), tot - set_amt),
+                }
+        for row in SalaryAdvance.objects.filter(
+            user_id__in=page_user_ids,
+            status__in=['pending', 'partially_settled'],
+        ).filter(
+            Q(year__lt=selected_year) | Q(year=selected_year, month__lt=selected_month)
+        ).values('user_id').annotate(
+            total=Sum('amount'),
+            settled=Sum('settled_amount')
+        ):
+            rem = max(Decimal('0.00'), (row['total'] or Decimal('0.00')) - (row['settled'] or Decimal('0.00')))
+            if rem > 0:
+                prior_due_map[row['user_id']] = rem
     # Precompute per-row display metrics once in Python (avoids 40+ redundant policy/calendar property calls in template)
     days_in_sel_month = calendar.monthrange(selected_year, selected_month)[1] if (1 <= selected_month <= 12) else 30
     global_policy = GlobalPermissionPolicy.get_policy()
     late_thresh = max(1, global_policy.late_threshold_for_half_day_deduction or 1)
     for p in page_payrolls:
-        adv_amt = adv_map.get(p.user_id, Decimal('0.00'))
-        p.advance_amount = adv_amt
-        p.balance_payout = max(Decimal('0.00'), p.net_salary - adv_amt)
+        adv_info = adv_map.get(p.user_id, {'total': Decimal('0.00'), 'settled': Decimal('0.00'), 'unsettled': Decimal('0.00')})
+        same_month_adv = adv_info['total']
+        prior_due = prior_due_map.get(p.user_id, Decimal('0.00')) if p.status == 'draft' else Decimal('0.00')
+        effective_adv = same_month_adv + prior_due
+        payable_net = max(Decimal('0.00'), p.net_salary or Decimal('0.00'))
+
+        p.advance_amount = effective_adv
+        p.prior_advance_amount = prior_due
+        p.balance_payout = max(Decimal('0.00'), payable_net - effective_adv)
+        if p.status == 'paid':
+            p.advance_settled_amount = adv_info['settled']
+            p.advance_unsettled = adv_info['unsettled']
+            p.advance_shortfall = adv_info['unsettled']
+        else:
+            p.advance_settled_amount = min(payable_net, effective_adv)
+            p.advance_shortfall = max(Decimal('0.00'), effective_adv - payable_net)
+            p.advance_unsettled = p.advance_shortfall
         lop_d = float(p.unapproved_leaves or 0)
         p.lop_days_val = lop_d
         p.payable_days_val = max(0.0, float(days_in_sel_month) - lop_d)
@@ -1902,23 +1936,122 @@ def generate_payroll(request):
             
     return redirect('attendance:pay_slips')
 
+def _settle_advances_for_payroll(payroll, settled_by, prefetched_advances=None, deferred_updates=None):
+    """
+    Settle unsettled (pending / partially_settled) salary advances for `payroll.user`
+    up to `(payroll.year, payroll.month)` against `max(0, payroll.net_salary)` in FIFO order.
+    Never marks an advance as fully 'settled' unless the employee's payable salary covers
+    the full remaining balance; otherwise records the covered portion in `settled_amount`
+    and marks it 'partially_settled' (or keeps 'pending' when payable salary is Rs.0).
+    """
+    available = max(Decimal('0.00'), payroll.net_salary or Decimal('0.00'))
+    now = timezone.now()
+
+    if prefetched_advances is not None:
+        unsettled_advances = prefetched_advances
+    else:
+        unsettled_advances = list(
+            SalaryAdvance.objects.select_for_update().filter(
+                user=payroll.user,
+                status__in=['pending', 'partially_settled'],
+            ).filter(
+                Q(year__lt=payroll.year) | Q(year=payroll.year, month__lte=payroll.month)
+            ).order_by('year', 'month', 'date_given', 'created_at', 'id')
+        )
+
+    settled_this_run = Decimal('0.00')
+    unsettled_remaining = Decimal('0.00')
+    fully_settled_count = 0
+    partially_settled_count = 0
+    still_pending_count = 0
+
+    for adv in unsettled_advances:
+        already_settled = adv.settled_amount or Decimal('0.00')
+        rem = max(Decimal('0.00'), adv.amount - already_settled)
+        if rem <= 0:
+            adv.settled_amount = adv.amount
+            adv.status = 'settled'
+            adv.settled_by = adv.settled_by or settled_by
+            adv.settled_at = adv.settled_at or now
+            if deferred_updates is not None:
+                deferred_updates.append(adv)
+            else:
+                adv.save(update_fields=['settled_amount', 'status', 'settled_by', 'settled_at'])
+            fully_settled_count += 1
+            continue
+
+        apply_amt = min(available, rem)
+        if apply_amt > 0:
+            adv.settled_amount = (already_settled + apply_amt).quantize(Decimal('0.01'))
+            available -= apply_amt
+            settled_this_run += apply_amt
+            adv.settled_by = settled_by
+            adv.settled_at = now
+            if adv.settled_amount >= adv.amount:
+                adv.settled_amount = adv.amount
+                adv.status = 'settled'
+                fully_settled_count += 1
+            else:
+                adv.status = 'partially_settled'
+                partially_settled_count += 1
+                unsettled_remaining += (adv.amount - adv.settled_amount)
+            if deferred_updates is not None:
+                deferred_updates.append(adv)
+            else:
+                adv.save(update_fields=['settled_amount', 'status', 'settled_by', 'settled_at'])
+        else:
+            if already_settled > 0:
+                if adv.status != 'partially_settled':
+                    adv.status = 'partially_settled'
+                    if deferred_updates is not None:
+                        deferred_updates.append(adv)
+                    else:
+                        adv.save(update_fields=['status'])
+                partially_settled_count += 1
+            else:
+                still_pending_count += 1
+            unsettled_remaining += rem
+
+    return {
+        'settled_this_run': settled_this_run,
+        'unsettled_remaining': unsettled_remaining,
+        'fully_settled_count': fully_settled_count,
+        'partially_settled_count': partially_settled_count,
+        'still_pending_count': still_pending_count,
+    }
+
+
 @login_required
 def mark_payroll_paid(request, payroll_id):
     if not is_owner(request.user):
         messages.error(request, 'Unauthorized.')
         return redirect('attendance:dashboard')
         
-    payroll = get_object_or_404(MonthlyPayroll, pk=payroll_id)
-    payroll.status = 'paid'
-    payroll.save()
-    # Settle all pending advances for this employee in this same month
-    SalaryAdvance.objects.filter(
-        user=payroll.user,
-        month=payroll.month,
-        year=payroll.year,
-        status='pending'
-    ).update(status='settled', settled_by=request.user, settled_at=timezone.now())
-    messages.success(request, f"Salary of Rs.{payroll.net_salary} for {payroll.user.username} marked as PAID.")
+    with transaction.atomic():
+        payroll = get_object_or_404(MonthlyPayroll.objects.select_for_update().select_related('user'), pk=payroll_id)
+        if payroll.status == 'paid':
+            messages.info(request, f"Salary for {payroll.user.username} ({payroll.month}/{payroll.year}) is already marked as PAID.")
+            return redirect(f"{reverse('attendance:pay_slips')}?month={payroll.month}&year={payroll.year}")
+        payroll.status = 'paid'
+        payroll.save(update_fields=['status'])
+        summary = _settle_advances_for_payroll(payroll, request.user)
+
+    if summary['unsettled_remaining'] > 0:
+        if summary['settled_this_run'] > 0:
+            messages.warning(
+                request,
+                f"Salary of Rs.{payroll.net_salary:.2f} for {payroll.user.username} marked as PAID. "
+                f"Salary advance was only PARTIALLY settled: Rs.{summary['settled_this_run']:.2f} adjusted against payable salary; "
+                f"Rs.{summary['unsettled_remaining']:.2f} remains unsettled (balance due)."
+            )
+        else:
+            messages.warning(
+                request,
+                f"Salary of Rs.{payroll.net_salary:.2f} for {payroll.user.username} marked as PAID. "
+                f"Rs.{summary['unsettled_remaining']:.2f} salary advance could not be settled against Rs.{payroll.net_salary:.2f} payable salary and remains pending."
+            )
+    else:
+        messages.success(request, f"Salary of Rs.{payroll.net_salary} for {payroll.user.username} marked as PAID.")
     return redirect(f"{reverse('attendance:pay_slips')}?month={payroll.month}&year={payroll.year}")
 
 @login_required
@@ -1931,23 +2064,64 @@ def mark_all_payrolls_paid(request):
         month = request.POST.get('month')
         year = request.POST.get('year')
         if month and year:
-            draft_qs = MonthlyPayroll.objects.filter(
-                month=month,
-                year=year,
-                user__is_active=True,
-                status='draft'
-            )
-            paid_user_ids = list(draft_qs.values_list('user_id', flat=True))
-            updated_count = draft_qs.update(status='paid')
-            if paid_user_ids:
-                SalaryAdvance.objects.filter(
-                    user_id__in=paid_user_ids,
-                    month=month,
-                    year=year,
-                    status='pending'
-                ).update(status='settled', settled_by=request.user, settled_at=timezone.now())
-            
+            with transaction.atomic():
+                draft_payrolls = list(
+                    MonthlyPayroll.objects.select_for_update().select_related('user').filter(
+                        month=month,
+                        year=year,
+                        user__is_active=True,
+                        status='draft'
+                    )
+                )
+                updated_count = len(draft_payrolls)
+                partial_staff_count = 0
+                total_shortfall = Decimal('0.00')
+                if draft_payrolls:
+                    payroll_ids = [p.id for p in draft_payrolls]
+                    user_ids = [p.user_id for p in draft_payrolls]
+                    payroll_year = draft_payrolls[0].year
+                    payroll_month = draft_payrolls[0].month
+
+                    MonthlyPayroll.objects.filter(id__in=payroll_ids).update(status='paid')
+
+                    all_unsettled_advances = list(
+                        SalaryAdvance.objects.select_for_update().filter(
+                            user_id__in=user_ids,
+                            status__in=['pending', 'partially_settled'],
+                        ).filter(
+                            Q(year__lt=payroll_year) | Q(year=payroll_year, month__lte=payroll_month)
+                        ).order_by('year', 'month', 'date_given', 'created_at', 'id')
+                    )
+                    advances_by_user = {}
+                    for adv in all_unsettled_advances:
+                        advances_by_user.setdefault(adv.user_id, []).append(adv)
+
+                    changed_advances = []
+                    for payroll in draft_payrolls:
+                        payroll.status = 'paid'
+                        summary = _settle_advances_for_payroll(
+                            payroll,
+                            request.user,
+                            prefetched_advances=advances_by_user.get(payroll.user_id, []),
+                            deferred_updates=changed_advances,
+                        )
+                        if summary['unsettled_remaining'] > 0:
+                            partial_staff_count += 1
+                            total_shortfall += summary['unsettled_remaining']
+
+                    if changed_advances:
+                        SalaryAdvance.objects.bulk_update(
+                            changed_advances,
+                            ['settled_amount', 'status', 'settled_by', 'settled_at']
+                        )
+
             messages.success(request, f"Successfully marked all {updated_count} draft pay slips as PAID for {month}/{year}.")
+            if partial_staff_count > 0:
+                messages.warning(
+                    request,
+                    f"{partial_staff_count} employee(s) had salary advances exceeding net payable salary; "
+                    f"Rs.{total_shortfall:.2f} remains unsettled (partially settled / pending recovery)."
+                )
             return redirect(f"{reverse('attendance:pay_slips')}?month={month}&year={year}")
             
     return redirect('attendance:pay_slips')
@@ -1998,15 +2172,20 @@ def _build_advance_staff_payload(staff_rows, selected_month, selected_year):
     }
     prior_pending_rows = SalaryAdvance.objects.filter(
         user_id__in=uids,
-        status='pending',
+        status__in=['pending', 'partially_settled'],
     ).filter(
         Q(year__lt=selected_year) | Q(year=selected_year, month__lt=selected_month)
-    ).values('user_id', 'year', 'month').annotate(total=Sum('amount')).order_by('year', 'month')
+    ).values('user_id', 'year', 'month').annotate(
+        total_amt=Sum('amount'),
+        total_settled=Sum('settled_amount'),
+    ).order_by('year', 'month')
 
     prior_unsettled_map = {}
     for row in prior_pending_rows:
         uid = row['user_id']
-        amt = row['total'] or Decimal('0.00')
+        amt = max(Decimal('0.00'), (row['total_amt'] or Decimal('0.00')) - (row['total_settled'] or Decimal('0.00')))
+        if amt <= 0:
+            continue
         y, m = row['year'], row['month']
         entry = prior_unsettled_map.setdefault(uid, {
             'total': Decimal('0.00'),
@@ -2124,10 +2303,12 @@ def salary_advance_list(request):
 
     aggs = advances_qs.aggregate(
         total=Sum('amount'),
-        pending=Sum('amount', filter=Q(status='pending')),
-        settled=Sum('amount', filter=Q(status='settled')),
+        settled=Sum('settled_amount'),
         cnt=Count('id')
     )
+    total_given_val = aggs['total'] or Decimal('0.00')
+    total_settled_val = aggs['settled'] or Decimal('0.00')
+    total_pending_val = max(Decimal('0.00'), total_given_val - total_settled_val)
 
     if q_adv:
         advances_qs = advances_qs.filter(_build_staff_search_q(q_adv, prefix='user__'))
@@ -2135,16 +2316,26 @@ def salary_advance_list(request):
         advances_qs = advances_qs.filter(
             Q(user__branches__id=branch_adv) | Q(user__active_branch__id=branch_adv)
         ).distinct()
-    if status_adv in ('pending', 'settled'):
+    if status_adv in ('pending', 'partially_settled', 'settled'):
         advances_qs = advances_qs.filter(status=status_adv)
 
     advances_qs = advances_qs.order_by('-date_given', '-created_at')
 
     from django.core.paginator import Paginator
     paginator = Paginator(advances_qs, 15)
-    if not q_adv and not branch_adv and status_adv not in ('pending', 'settled'):
+    if not q_adv and not branch_adv and status_adv not in ('pending', 'partially_settled', 'settled'):
         paginator.__dict__['count'] = aggs['cnt'] or 0
     page_obj = paginator.get_page(request.GET.get('page', 1))
+    page_advances = list(page_obj.object_list)
+    page_adv_user_ids = {a.user_id for a in page_advances}
+    paid_user_ids_month = set(
+        MonthlyPayroll.objects.filter(
+            user_id__in=page_adv_user_ids,
+            month=selected_month,
+            year=selected_year,
+            status='paid'
+        ).values_list('user_id', flat=True)
+    ) if page_adv_user_ids else set()
 
     # Preload only the first 25 active staff (rest fetched instantly via AJAX staff-search endpoint — cuts ~800KB HTML!)
     initial_staff_rows = list(
@@ -2158,19 +2349,23 @@ def salary_advance_list(request):
     )
     staff_directory = _build_advance_staff_payload(initial_staff_rows, selected_month, selected_year)
 
-    # Lightweight aggregate for any unsettled (pending) advances from earlier months
+    # Lightweight aggregate for any unsettled (pending or partially settled) advances from earlier months
     prior_pending_qs = SalaryAdvance.objects.filter(
-        status='pending',
+        status__in=['pending', 'partially_settled'],
         user__is_active=True
     ).filter(
         Q(year__lt=selected_year) | Q(year=selected_year, month__lt=selected_month)
     )
     prior_agg = prior_pending_qs.aggregate(
         staff_cnt=Count('user_id', distinct=True),
-        total=Sum('amount'),
+        total_amt=Sum('amount'),
+        total_settled=Sum('settled_amount'),
     )
     prior_unsettled_staff_count = prior_agg['staff_cnt'] or 0
-    prior_unsettled_total = prior_agg['total'] or Decimal('0.00')
+    prior_unsettled_total = max(
+        Decimal('0.00'),
+        (prior_agg['total_amt'] or Decimal('0.00')) - (prior_agg['total_settled'] or Decimal('0.00'))
+    )
     prior_oldest_ym = None
     if prior_unsettled_staff_count > 0:
         oldest_row = prior_pending_qs.order_by('year', 'month').values_list('year', 'month').first()
@@ -2188,7 +2383,8 @@ def salary_advance_list(request):
         request.user._accessible_branches_list_cache = branches
     context = {
         'page_obj': page_obj,
-        'advances': page_obj.object_list,
+        'advances': page_advances,
+        'paid_user_ids_month': paid_user_ids_month,
         'staff_directory_json': json.dumps(staff_directory),
         'branches': branches,
         'selected_month': selected_month,
@@ -2208,9 +2404,9 @@ def salary_advance_list(request):
         'q_adv': q_adv,
         'branch_adv': branch_adv,
         'status_adv': status_adv,
-        'total_given': aggs['total'] or Decimal('0.00'),
-        'total_pending': aggs['pending'] or Decimal('0.00'),
-        'total_settled': aggs['settled'] or Decimal('0.00'),
+        'total_given': total_given_val,
+        'total_pending': total_pending_val,
+        'total_settled': total_settled_val,
         'total_count': aggs['cnt'] or 0,
         'prior_unsettled_staff_count': prior_unsettled_staff_count,
         'prior_unsettled_total': prior_unsettled_total,
@@ -2275,21 +2471,29 @@ def salary_advance_create(request):
                 )
                 return redirect(redirect_url)
 
-            # Block recording a new advance if employee still has any unsettled (pending) advance from an earlier month
+            # Block recording a new advance if employee still has any unsettled (pending or partially settled) advance from an earlier month
             prior_pending = list(
-                SalaryAdvance.objects.filter(user=target_user, status='pending')
+                SalaryAdvance.objects.filter(user=target_user, status__in=['pending', 'partially_settled'])
                 .filter(Q(year__lt=year) | Q(year=year, month__lt=month))
                 .values('year', 'month')
-                .annotate(total=Sum('amount'))
+                .annotate(
+                    total_amt=Sum('amount'),
+                    total_settled=Sum('settled_amount'),
+                )
                 .order_by('year', 'month')
             )
-            if prior_pending:
-                prior_total = sum((r['total'] or Decimal('0.00')) for r in prior_pending)
-                prior_periods = ', '.join(f"{calendar.month_name[r['month']]} {r['year']}" for r in prior_pending)
+            prior_unsettled_items = []
+            for r in prior_pending:
+                rem = max(Decimal('0.00'), (r['total_amt'] or Decimal('0.00')) - (r['total_settled'] or Decimal('0.00')))
+                if rem > 0:
+                    prior_unsettled_items.append((r['year'], r['month'], rem))
+            if prior_unsettled_items:
+                prior_total = sum((item[2] for item in prior_unsettled_items), Decimal('0.00'))
+                prior_periods = ', '.join(f"{calendar.month_name[item[1]]} {item[0]}" for item in prior_unsettled_items)
                 messages.error(
                     request,
                     f"Cannot record a new advance for {calendar.month_name[month]} {year}: {target_user.username} still has "
-                    f"an unsettled advance of Rs.{prior_total:.2f} from {prior_periods}. Please settle the previous month's payroll first."
+                    f"an unsettled advance balance of Rs.{prior_total:.2f} from {prior_periods}. Please settle or recover the previous advance first."
                 )
                 return redirect(redirect_url)
 
@@ -2376,13 +2580,43 @@ def salary_advance_delete(request, pk):
     adv = get_object_or_404(SalaryAdvance, pk=pk)
     redirect_url = f"{reverse('attendance:salary_advance_list')}?month={adv.month}&year={adv.year}"
     if request.method == 'POST':
-        if adv.status == 'settled':
-            messages.error(request, 'Cannot delete an advance that is already settled.')
+        if adv.status != 'pending' or (adv.settled_amount or Decimal('0.00')) > 0:
+            messages.error(request, 'Cannot delete an advance that has already been partially or fully settled.')
             return redirect(redirect_url)
         uname = adv.user.username
         amt = adv.amount
         adv.delete()
         messages.success(request, f"Pending advance of Rs.{amt:.2f} for {uname} deleted.")
+    return redirect(redirect_url)
+
+
+@login_required
+def salary_advance_settle_balance(request, pk):
+    """Manually mark the remaining unsettled balance of an advance as recovered/settled."""
+    if not is_owner(request.user):
+        messages.error(request, 'Unauthorized access.')
+        return redirect('attendance:dashboard')
+
+    adv = get_object_or_404(SalaryAdvance, pk=pk)
+    redirect_url = f"{reverse('attendance:salary_advance_list')}?month={adv.month}&year={adv.year}"
+    if request.method == 'POST':
+        with transaction.atomic():
+            adv = get_object_or_404(SalaryAdvance.objects.select_for_update().select_related('user'), pk=pk)
+            remaining = adv.remaining_amount
+            if adv.status == 'settled' or remaining <= 0:
+                messages.info(request, f"Advance for {adv.user.username} is already fully settled.")
+                return redirect(redirect_url)
+            recovery_note = f"Balance Rs.{remaining:.2f} recovered directly on {timezone.localdate().strftime('%d %b %Y')}"
+            adv.notes = f"{adv.notes} | {recovery_note}" if adv.notes else recovery_note
+            adv.settled_amount = adv.amount
+            adv.status = 'settled'
+            adv.settled_by = request.user
+            adv.settled_at = timezone.now()
+            adv.save(update_fields=['notes', 'settled_amount', 'status', 'settled_by', 'settled_at'])
+        messages.success(
+            request,
+            f"Remaining balance of Rs.{remaining:.2f} for {adv.user.username} marked as recovered & fully settled."
+        )
     return redirect(redirect_url)
 
 @login_required
@@ -2687,9 +2921,19 @@ def my_summary_view(request):
         ).order_by('-date_given', '-created_at')
     )
     my_advance_total = sum((a.amount for a in my_advances), Decimal('0.00'))
+    my_advance_settled = sum((a.settled_amount or Decimal('0.00') for a in my_advances), Decimal('0.00'))
+    my_advance_remaining = max(Decimal('0.00'), my_advance_total - my_advance_settled)
     my_balance_payout = (
-        max(Decimal('0.00'), selected_month_payroll.net_salary - my_advance_total)
+        max(Decimal('0.00'), max(Decimal('0.00'), selected_month_payroll.net_salary) - my_advance_total)
         if selected_month_payroll else Decimal('0.00')
+    )
+    my_advance_shortfall = (
+        my_advance_remaining
+        if (selected_month_payroll and selected_month_payroll.status == 'paid')
+        else (
+            max(Decimal('0.00'), my_advance_total - max(Decimal('0.00'), selected_month_payroll.net_salary))
+            if selected_month_payroll else Decimal('0.00')
+        )
     )
     
     min_year = min(start_year, today.year)
@@ -2707,6 +2951,9 @@ def my_summary_view(request):
         'global_policy': global_policy,
         'my_advances': my_advances,
         'my_advance_total': my_advance_total,
+        'my_advance_settled': my_advance_settled,
+        'my_advance_remaining': my_advance_remaining,
+        'my_advance_shortfall': my_advance_shortfall,
         'selected_month_payroll': selected_month_payroll,
         'my_balance_payout': my_balance_payout,
         'selected_month': month,

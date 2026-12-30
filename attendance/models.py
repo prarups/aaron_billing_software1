@@ -425,12 +425,14 @@ class SalaryAdvance(models.Model):
     )
     STATUS_CHOICES = (
         ('pending', 'Pending Settlement'),
+        ('partially_settled', 'Partially Settled'),
         ('settled', 'Settled'),
     )
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='salary_advances')
     month = models.IntegerField()  # 1-12 (strictly same-month settlement)
     year = models.IntegerField()
     amount = models.DecimalField(max_digits=10, decimal_places=2)
+    settled_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     date_given = models.DateField()
     payment_mode = models.CharField(max_length=20, choices=PAYMENT_MODES, default='cash')
     notes = models.TextField(blank=True, null=True)
@@ -447,5 +449,9 @@ class SalaryAdvance(models.Model):
             models.Index(fields=['year', 'month', 'status']),
         ]
 
+    @property
+    def remaining_amount(self):
+        return max(Decimal('0.00'), (self.amount or Decimal('0.00')) - (self.settled_amount or Decimal('0.00')))
+
     def __str__(self):
-        return f"{self.user.username} - Rs.{self.amount} ({self.month}/{self.year}) - {self.status}"
+        return f"{self.user.username} - Rs.{self.amount} (Settled: Rs.{self.settled_amount}) ({self.month}/{self.year}) - {self.status}"

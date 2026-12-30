@@ -30,11 +30,15 @@
             --sidebar-active-color: #059669;
         }
 
+        html, body {
+            max-width: 100%;
+            overflow-x: hidden;
+        }
+
         body {
             font-family: 'Inter', sans-serif;
             color: #1f2937;
             background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 50%, #f0fdfa 100%);
-            background-attachment: fixed;
             min-height: 100vh;
             display: flex;
             flex-direction: column;
@@ -43,16 +47,18 @@
 
         /* Topbar Header styling */
         .navbar-header {
-            height: var(--header-height);
+            min-height: var(--header-height);
             background: rgba(255, 255, 255, 0.8);
             backdrop-filter: blur(16px);
             -webkit-backdrop-filter: blur(16px);
             border-bottom: 1px solid rgba(5, 150, 105, 0.1);
-            padding: 0 1.5rem;
+            padding: 0.35rem 1rem;
             position: sticky;
             top: 0;
             z-index: 1038;
             box-shadow: 0 4px 30px rgba(5, 150, 105, 0.03);
+            width: 100%;
+            max-width: 100%;
         }
 
         .dropdown-menu {
@@ -72,7 +78,7 @@
             letter-spacing: -0.5px;
         }
 
-        /* Sidebar container styles */
+        /* Sidebar container styles — Vibrant Plum-Purple-Indigo Theme */
         .app-sidebar {
             width: var(--sidebar-width);
             flex-shrink: 0;
@@ -80,17 +86,34 @@
             position: sticky;
             top: var(--header-height);
             z-index: 1020;
-            background: rgba(255, 255, 255, 0.45);
-            backdrop-filter: blur(20px);
-            -webkit-backdrop-filter: blur(20px);
-            border-right: 1px solid rgba(5, 150, 105, 0.08);
+            background: linear-gradient(180deg, #3b0764 0%, #5b21b6 48%, #1e40af 100%);
+            border-right: none;
+            box-shadow: 6px 0 28px -8px rgba(59, 7, 100, 0.35);
             transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
             display: flex;
             flex-direction: column;
         }
 
+        #mobileSidebar {
+            background: linear-gradient(180deg, #3b0764 0%, #5b21b6 48%, #1e40af 100%) !important;
+            color: #ffffff;
+        }
+
+        #mobileSidebar .offcanvas-header {
+            border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+        }
+
+        #mobileSidebar .offcanvas-title,
+        #mobileSidebar .offcanvas-title span {
+            color: #ffffff !important;
+        }
+
+        #mobileSidebar .btn-close {
+            filter: invert(1) grayscale(100%) brightness(200%);
+        }
+
         .sidebar-nav {
-            padding: 0.75rem 0.75rem;
+            padding: 1.1rem 0.75rem;
             list-style: none;
             margin: 0;
             flex-grow: 1;
@@ -98,10 +121,39 @@
         }
 
         .sidebar-footer {
-            background: rgba(248, 250, 252, 0.5);
-            backdrop-filter: blur(6px);
-            -webkit-backdrop-filter: blur(6px);
-            border-top: 1px solid rgba(5, 150, 105, 0.05);
+            background: rgba(15, 23, 42, 0.28) !important;
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border-top: 1px solid rgba(255, 255, 255, 0.14) !important;
+        }
+
+        .app-sidebar .sidebar-footer .text-dark,
+        #mobileSidebar .sidebar-footer .text-dark {
+            color: #ffffff !important;
+        }
+
+        .app-sidebar .sidebar-footer .text-muted,
+        #mobileSidebar .sidebar-footer .text-muted {
+            color: rgba(233, 213, 255, 0.8) !important;
+        }
+
+        .app-sidebar .sidebar-footer .bi-person-circle,
+        #mobileSidebar .sidebar-footer .bi-person-circle {
+            color: #f0abfc !important;
+        }
+
+        .app-sidebar .sidebar-footer .btn-outline-danger,
+        #mobileSidebar .sidebar-footer .btn-outline-danger {
+            color: #fecdd3 !important;
+            border-color: rgba(254, 205, 211, 0.45) !important;
+            background: rgba(244, 63, 94, 0.2) !important;
+        }
+
+        .app-sidebar .sidebar-footer .btn-outline-danger:hover,
+        #mobileSidebar .sidebar-footer .btn-outline-danger:hover {
+            color: #ffffff !important;
+            background: linear-gradient(135deg, #f43f5e, #e11d48) !important;
+            border-color: transparent !important;
         }
 
         .text-xxs {
@@ -109,52 +161,81 @@
         }
 
         .sidebar-item {
-            margin-bottom: 0.25rem;
+            margin-bottom: 0.4rem;
+        }
+
+        .sidebar-item.border-top {
+            border-top: 1px solid rgba(255, 255, 255, 0.16) !important;
         }
 
         .sidebar-link {
             display: flex;
             align-items: center;
-            gap: 0.6rem;
-            padding: 0.45rem 0.75rem;
-            color: #4b5563;
+            gap: 0.65rem;
+            padding: 0.6rem 0.85rem;
+            color: rgba(245, 243, 255, 0.92);
             text-decoration: none;
             font-weight: 500;
-            border-radius: 0.5rem;
-            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-            font-size: 0.8rem;
+            border-radius: 0.75rem;
+            transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+            font-size: 0.82rem;
             font-family: 'Outfit', sans-serif;
         }
 
         .sidebar-link i {
-            font-size: 1.15rem;
-            color: #10b981;
-            transition: transform 0.2s ease, color 0.2s ease;
+            font-size: 1.12rem;
+            color: #c4b5fd;
+            transition: transform 0.22s ease, color 0.22s ease;
         }
 
+        /* Vibrant per-icon colors */
+        .sidebar-link i.bi-clock-fill { color: #34d399; }
+        .sidebar-link i.bi-clock-history { color: #fbbf24; }
+        .sidebar-link i.bi-file-earmark-bar-graph-fill { color: #38bdf8; }
+        .sidebar-link i.bi-person-check-fill { color: #a5b4fc; }
+        .sidebar-link i.bi-people-fill { color: #67e8f9; }
+        .sidebar-link i.bi-person-gear { color: #fb923c; }
+        .sidebar-link i.bi-cash-coin { color: #4ade80; }
+        .sidebar-link i.bi-file-earmark-spreadsheet-fill { color: #f472b6; }
+
         .sidebar-link:hover {
-            color: var(--primary-color);
-            background-color: rgba(5, 150, 105, 0.05);
-            transform: translateX(3px);
+            color: #ffffff;
+            background: rgba(255, 255, 255, 0.14);
+            transform: translateX(4px);
         }
 
         .sidebar-link:hover i {
-            transform: scale(1.1) rotate(3deg);
-            color: var(--primary-color);
+            transform: scale(1.14) rotate(3deg);
         }
 
         .sidebar-link.active {
-            color: var(--sidebar-active-color);
-            background-color: var(--sidebar-active-bg);
-            font-weight: 600;
-            border-left: 4px solid var(--primary-color);
-            border-top-left-radius: 0px;
-            border-bottom-left-radius: 0px;
-            box-shadow: 0 4px 15px -3px rgba(5, 150, 105, 0.05);
+            color: #ffffff !important;
+            background: linear-gradient(135deg, #a855f7 0%, #ec4899 100%);
+            font-weight: 700;
+            border-left: none;
+            border-radius: 0.75rem;
+            box-shadow: 0 6px 18px -4px rgba(236, 72, 153, 0.5);
         }
 
         .sidebar-link.active i {
-            color: var(--sidebar-active-color);
+            color: #ffffff !important;
+        }
+
+        .app-sidebar .sidebar-link.text-primary,
+        #mobileSidebar .sidebar-link.text-primary {
+            color: #a5f3fc !important;
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .app-sidebar .sidebar-link.text-primary i,
+        #mobileSidebar .sidebar-link.text-primary i {
+            color: #67e8f9 !important;
+        }
+
+        .app-sidebar .sidebar-link.text-primary:hover,
+        #mobileSidebar .sidebar-link.text-primary:hover {
+            background: rgba(6, 182, 212, 0.25);
+            color: #ffffff !important;
         }
 
         /* Sidebar Toggle classes */
@@ -165,14 +246,27 @@
         }
 
         /* Main Wrapper layout */
+        .app-body-shell {
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+        }
+
         .main-wrapper {
             flex-grow: 1;
             min-width: 0;
+            width: 100%;
+            max-width: 100%;
             min-height: calc(100vh - var(--header-height));
             display: flex;
             flex-direction: column;
             transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
             overflow-x: hidden;
+        }
+
+        .main-wrapper > main {
+            max-width: 100%;
+            min-width: 0;
         }
 
         /* Colorful Headers */
@@ -261,9 +355,25 @@
             to { opacity: 1; transform: translateY(0); }
         }
 
-        @media (max-width: 767.98px) {
+        @media (min-width: 992px) and (max-width: 1279.98px) {
+            :root {
+                --sidebar-width: 220px;
+            }
+            .sidebar-link {
+                padding: 0.5rem 0.65rem;
+                font-size: 0.78rem;
+            }
+        }
+
+        @media (max-width: 991.98px) {
             .app-sidebar {
                 display: none !important;
+            }
+        }
+
+        @media (max-width: 575.98px) {
+            .navbar-brand {
+                font-size: 1.2rem;
             }
         }
     </style>
@@ -272,9 +382,9 @@
 <body>
     <!-- Header -->
     <header class="navbar-header d-flex align-items-center justify-content-between">
-        <div class="d-flex align-items-center gap-3">
+        <div class="d-flex align-items-center gap-2 gap-md-3 min-w-0">
             <!-- Mobile Toggle -->
-            <button class="btn btn-link text-dark p-0 border-0 d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebar" aria-controls="mobileSidebar">
+            <button class="btn btn-link text-dark p-0 border-0 d-lg-none flex-shrink-0" type="button" data-bs-toggle="offcanvas" data-bs-target="#mobileSidebar" aria-controls="mobileSidebar">
                 <i class="bi bi-list fs-2 text-primary"></i>
             </button>
 
@@ -283,35 +393,7 @@
                 <img src="{% static 'images/aronlogonow.png' %}" alt="Aaron HR" style="height:28px; width:auto;" class="align-self-center me-2"/>
                 <span class="fw-bold tracking-tight">Aaron<span class="text-success">HR</span></span>
             </a>
-
-            {% if user.is_authenticated %}
-                {% with user_branches=user.accessible_branches_list %}
-                {% if user.has_all_branches or user.is_owner or user.is_manager or user_branches|length > 1 %}
-                    <form method="post" action="{% url 'switch_branch' %}" class="m-0">
-                        {% csrf_token %}
-                        <div class="input-group input-group-sm" style="max-width: 250px;">
-                            <span class="input-group-text bg-light border-0 rounded-start-pill"><i class="bi bi-shop text-success"></i></span>
-                            <select name="branch_id" class="form-select border-0 bg-light rounded-end-pill" data-no-search onchange="this.form.submit()">
-                                {% localize off %}
-                                {% if user.has_all_branches or user.is_owner or user.role == 'regional_manager' or user.dashboard_access == 'regional_manager' %}
-                                <option value="all" {% if not user.active_branch_id %}selected{% endif %}>🏢 All Branches</option>
-                                {% endif %}
-                                {% for b in user_branches %}
-                                <option value="{{ b.id }}" {% if user.active_branch_id and b.id == user.active_branch_id %}selected{% endif %}>
-                                    {{ b.name }}
-                                </option>
-                                {% endfor %}
-                                {% endlocalize %}
-                            </select>
-                        </div>
-                    </form>
-                {% elif user.active_branch %}
-                    <span class="navbar-text fw-bold text-success"><i class="bi bi-shop me-1"></i>{{ user.active_branch.name }}</span>
-                {% else %}
-                    <span class="navbar-text fw-bold text-success"><i class="bi bi-shop me-1"></i>🏢 All Branches</span>
-                {% endif %}
-                {% endwith %}
-            {% endif %}
+        </div>
 
         <!-- Right side user menu and login/guest option -->
         <div class="d-flex align-items-center">
@@ -423,9 +505,9 @@
     </div>
 
     <!-- Main Container Layout -->
-    <div class="d-flex flex-grow-1">
+    <div class="d-flex flex-grow-1 app-body-shell">
         <!-- Desktop Sidebar -->
-        <aside class="app-sidebar d-none d-md-block">
+        <aside class="app-sidebar d-none d-lg-flex">
             <ul class="sidebar-nav">
                 {% if user.is_authenticated %}
                     <!-- Attendance Portal Sidebars -->
@@ -518,7 +600,7 @@
 
         <!-- Main Wrapper -->
         <div class="main-wrapper">
-            <main class="container-fluid pt-2 pb-3 px-3">
+            <main class="container-fluid pt-2 pb-3 px-2 px-sm-3">
                 {% block messages %}
                     {% if messages %}
                     <div class="messages-container mb-3">
@@ -538,7 +620,7 @@
 
             <footer class="footer mt-auto py-3 bg-white border-top shadow-sm text-center">
                 <div class="container-fluid">
-                    <span class="text-muted small">Build version: <strong class="text-success">2.4</strong> | Release Date: <strong>2026-12-11</strong> | Time: <strong>10:49 AM</strong></span>
+                    <span class="text-muted small">Build version: <strong class="text-success">2.5</strong> | Release Date: <strong>2026-12-31</strong></span>
                 </div>
             </footer>
         </div>

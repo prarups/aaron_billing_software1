@@ -23,7 +23,7 @@ def product_list(request):
             request.user.active_branch = accessible.first()
             request.user.save()
     
-    from django.db.models import Q, Count, Sum, F, DecimalField, ExpressionWrapper
+    from django.db.models import Q, Count, F
     from django.core.paginator import Paginator
 
     q = request.GET.get('q', '')
@@ -32,62 +32,63 @@ def product_list(request):
     
     # Base query
     accessible_branches = request.user.get_accessible_branches()
-    registrations = ProductRegistry.objects.select_related('product', 'branch').prefetch_related(
-        'product__combos',
-        'product__combo_groups',
-        'product__combo_groups__branches'
-    ).filter(branch__in=accessible_branches)
-
-    if q:
-        registrations = registrations.filter(
-            Q(product__name__icontains=q) | Q(product__barcode__icontains=q)
-        )
 
     if selected_branch:
-        registrations = registrations.filter(branch_id=selected_branch)
-    
-    if active_filter == 'low_stock':
-        registrations = registrations.filter(stock_quantity__lte=F('low_stock_threshold'))
-    elif active_filter == 'zero_stock':
-        registrations = registrations.filter(stock_quantity=0)
-    elif active_filter == 'combos':
-        registrations = registrations.filter(
-            product__combo_groups__is_active=True,
-            product__combo_groups__branches=F('branch')
-        ).distinct()
-        
-    registrations = registrations.order_by('product__name')
+        # Branch product table view: skip unused all-branches count scan and reuse count for Paginator
+        registrations = ProductRegistry.objects.select_related('product', 'branch').prefetch_related(
+            'product__combo_groups',
+            'product__combo_groups__branches'
+        ).filter(branch__in=accessible_branches, branch_id=selected_branch)
 
-    # Stats
-    stats = registrations.aggregate(
-        product_count=Count('product', distinct=True),
-        registration_count=Count('id'),
-        total_value=Sum(
-            ExpressionWrapper(F('stock_quantity') * F('product__price'), output_field=DecimalField())
-        )
-    )
-
-    # Pagination
-    paginator = Paginator(registrations, 10)
-    page_number = request.GET.get('page')
-    page_obj = paginator.get_page(page_number)
-
-    if active_filter == 'low_stock':
-        branches = accessible_branches.annotate(
-            low_stock_count=Count(
-                'productregistry',
-                filter=Q(productregistry__stock_quantity__lte=F('productregistry__low_stock_threshold'))
+        if q:
+            registrations = registrations.filter(
+                Q(product__name__icontains=q) | Q(product__barcode__icontains=q)
             )
-        ).filter(low_stock_count__gt=0).order_by(F('code').asc(nulls_last=True), 'id')
-    else:
-        branches = accessible_branches.annotate(product_count=Count('productregistry')).order_by(F('code').asc(nulls_last=True), 'id')
+        
+        if active_filter == 'low_stock':
+            registrations = registrations.filter(stock_quantity__lte=F('low_stock_threshold'))
+        elif active_filter == 'zero_stock':
+            registrations = registrations.filter(stock_quantity=0)
+        elif active_filter == 'combos':
+            registrations = registrations.filter(
+                product__combo_groups__is_active=True,
+                product__combo_groups__branches=F('branch')
+            ).distinct()
+            
+        registrations = registrations.order_by('product__name')
 
-    current_branch = None
-    if selected_branch:
+        # Single count reused by both stats card and Paginator (eliminates duplicate COUNT + unused JOINs)
+        reg_count = registrations.count()
+        stats = {'registration_count': reg_count}
+
+        paginator = Paginator(registrations, 10)
+        paginator.__dict__['count'] = reg_count
+        page_number = request.GET.get('page')
+        page_obj = paginator.get_page(page_number)
+
+        branches = []
+        current_branch = None
         try:
             current_branch = accessible_branches.filter(id=selected_branch).first()
         except (ValueError, TypeError):
             current_branch = None
+    else:
+        # All-Branches card grid view: template only renders `branches`, so skip unused ProductRegistry scans
+        page_obj = None
+        stats = {}
+        current_branch = None
+        if active_filter == 'low_stock':
+            branches = list(accessible_branches.annotate(
+                low_stock_count=Count(
+                    'productregistry',
+                    filter=Q(productregistry__stock_quantity__lte=F('productregistry__low_stock_threshold'))
+                )
+            ).filter(low_stock_count__gt=0).order_by(F('code').asc(nulls_last=True), 'id'))
+        else:
+            branches = list(accessible_branches.annotate(
+                product_count=Count('productregistry')
+            ).order_by(F('code').asc(nulls_last=True), 'id'))
+            request.user._accessible_branches_list_cache = branches
 
     return render(request, 'core/product_list.html', {
         'page_obj': page_obj,

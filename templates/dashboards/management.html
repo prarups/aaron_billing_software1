@@ -336,36 +336,113 @@
 <div class="container-fluid p-0">
 
     {% if active_tab == 'branches' %}
-        <!-- 2. BRANCHES CONTENT — Executive Modern Dashboard -->
+        <!-- UNIFIED MANAGEMENT DASHBOARD + BRANCH DIRECTORY -->
         <div class="animate-fade-in" id="branches">
 
-            <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
-                <!-- Toolbar Header (Side-by-Side Clean Alignment) -->
-                <div class="p-3 px-3 px-md-4 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-3" style="background: linear-gradient(120deg, #4f46e5 0%, #2563eb 50%, #1d4ed8 100%);">
-                    <!-- Left: Icon + Title + Search Bar Side-by-Side -->
-                    <div class="d-flex align-items-center gap-3 flex-wrap">
-                        <div class="d-flex align-items-center gap-2.5">
-                            <div class="rounded-3 p-2 d-flex align-items-center justify-content-center text-white flex-shrink-0" style="background: rgba(255, 255, 255, 0.2); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); width: 40px; height: 40px;">
-                                <i class="bi bi-diagram-3-fill fs-5 text-white"></i>
+            <style>
+                @media (max-width: 575.98px) {
+                    .mgmt-kpi-card {
+                        padding: 0.7rem 0.75rem !important;
+                        border-radius: 0.9rem !important;
+                    }
+                    .mgmt-kpi-card .mgmt-kpi-label {
+                        font-size: 0.6rem !important;
+                    }
+                    .mgmt-kpi-card .mgmt-kpi-num {
+                        font-size: 1.25rem !important;
+                    }
+                    .mgmt-kpi-card .mgmt-kpi-sub {
+                        font-size: 0.63rem !important;
+                    }
+                    .mgmt-kpi-card .mgmt-kpi-icon {
+                        width: 26px !important;
+                        height: 26px !important;
+                    }
+                    .mgmt-kpi-card .mgmt-kpi-icon i {
+                        font-size: 0.78rem !important;
+                    }
+                }
+            </style>
+            <!-- 4 Vibrant Colorful KPI Summary Cards -->
+            <div class="row g-2 g-md-3 mb-3">
+                <div class="col-6 col-lg-3">
+                    <div class="card border-0 p-3 h-100 text-white position-relative overflow-hidden mgmt-kpi-card" style="background: linear-gradient(135deg, #4f46e5 0%, #2563eb 100%); box-shadow: 0 10px 25px -8px rgba(79, 70, 229, 0.45);">
+                        <div class="d-flex align-items-center justify-content-between gap-1 mb-1 position-relative" style="z-index: 1;">
+                            <span class="text-uppercase fw-bold text-white text-opacity-75 mgmt-kpi-label" style="font-size: 0.68rem; letter-spacing: 0.05em;">Total Branches</span>
+                            <span class="rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0 mgmt-kpi-icon" style="width: 34px; height: 34px; background: rgba(255, 255, 255, 0.22); color: #ffffff;">
+                                <i class="bi bi-shop fs-6"></i>
+                            </span>
+                        </div>
+                        <div class="fs-2 fw-bold text-white lh-1 mb-1 position-relative mgmt-kpi-num" style="z-index: 1;">{{ overview_stats.total_branches|default:0 }}</div>
+                        <div class="text-white text-opacity-75 fw-medium position-relative mgmt-kpi-sub" style="font-size: 0.72rem; z-index: 1;">Active store locations</div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <a href="{% url 'branch_staff_management' %}?tab=staff" class="text-decoration-none d-block h-100">
+                        <div class="card border-0 p-3 h-100 text-white position-relative overflow-hidden mgmt-kpi-card" style="background: linear-gradient(135deg, #059669 0%, #10b981 100%); box-shadow: 0 10px 25px -8px rgba(5, 150, 105, 0.45);">
+                            <div class="d-flex align-items-center justify-content-between gap-1 mb-1 position-relative" style="z-index: 1;">
+                                <span class="text-uppercase fw-bold text-white text-opacity-75 mgmt-kpi-label" style="font-size: 0.68rem; letter-spacing: 0.05em;">Active Staff</span>
+                                <span class="rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0 mgmt-kpi-icon" style="width: 34px; height: 34px; background: rgba(255, 255, 255, 0.22); color: #ffffff;">
+                                    <i class="bi bi-people-fill fs-6"></i>
+                                </span>
                             </div>
-                            <h5 class="fw-bold text-white mb-0" style="font-size: 1.05rem; letter-spacing: -0.01em; white-space: nowrap;">Overall Branch Directory</h5>
+                            <div class="fs-2 fw-bold text-white lh-1 mb-1 position-relative mgmt-kpi-num" style="z-index: 1;">{{ overview_stats.active_staff|default:0 }}</div>
+                            <div class="text-white text-opacity-90 fw-medium position-relative mgmt-kpi-sub" style="font-size: 0.72rem; z-index: 1;">{{ overview_stats.inactive_staff|default:0 }} inactive &middot; View team &rarr;</div>
+                        </div>
+                    </a>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="card border-0 p-3 h-100 text-white position-relative overflow-hidden mgmt-kpi-card" style="background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%); box-shadow: 0 10px 25px -8px rgba(234, 88, 12, 0.45);">
+                        <div class="d-flex align-items-center justify-content-between gap-1 mb-1 position-relative" style="z-index: 1;">
+                            <span class="text-uppercase fw-bold text-white text-opacity-75 mgmt-kpi-label" style="font-size: 0.68rem; letter-spacing: 0.05em;">Active Sales Goals</span>
+                            <span class="rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0 mgmt-kpi-icon" style="width: 34px; height: 34px; background: rgba(255, 255, 255, 0.22); color: #ffffff;">
+                                <i class="bi bi-bullseye fs-6"></i>
+                            </span>
+                        </div>
+                        <div class="fs-2 fw-bold text-white lh-1 mb-1 position-relative mgmt-kpi-num" style="z-index: 1;">{{ overview_stats.goals_set_count|default:0 }} <span class="fs-6 text-white text-opacity-75 fw-semibold">/ {{ overview_stats.total_branches|default:0 }}</span></div>
+                        <div class="text-white fw-semibold position-relative mgmt-kpi-sub" style="font-size: 0.72rem; z-index: 1;">{{ overview_stats.overall_goal_pct|default:0 }}% overall target achieved</div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <a href="{% url 'role_shift_policy_list' %}" class="text-decoration-none d-block h-100">
+                        <div class="card border-0 p-3 h-100 text-white position-relative overflow-hidden mgmt-kpi-card" style="background: linear-gradient(135deg, #7c3aed 0%, #c026d3 100%); box-shadow: 0 10px 25px -8px rgba(124, 58, 237, 0.45);">
+                            <div class="d-flex align-items-center justify-content-between gap-1 mb-1 position-relative" style="z-index: 1;">
+                                <span class="text-uppercase fw-bold text-white text-opacity-75 mgmt-kpi-label" style="font-size: 0.68rem; letter-spacing: 0.05em;">Configured Roles</span>
+                                <span class="rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0 mgmt-kpi-icon" style="width: 34px; height: 34px; background: rgba(255, 255, 255, 0.22); color: #ffffff;">
+                                    <i class="bi bi-shield-lock-fill fs-6"></i>
+                                </span>
+                            </div>
+                            <div class="fs-2 fw-bold text-white lh-1 mb-1 position-relative mgmt-kpi-num" style="z-index: 1;">{{ overview_stats.total_roles|default:0 }}</div>
+                            <div class="text-white text-opacity-90 fw-medium position-relative mgmt-kpi-sub" style="font-size: 0.72rem; z-index: 1;">Manage shift &amp; access policies &rarr;</div>
+                        </div>
+                    </a>
+                </div>
+            </div>
+
+            <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
+                <!-- Colorful Toolbar Header -->
+                <div class="p-3 px-3 px-md-4 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2" style="background: linear-gradient(120deg, #4f46e5 0%, #7c3aed 50%, #2563eb 100%);">
+                    <!-- Left: Icon + Search Bar -->
+                    <div class="d-flex align-items-center gap-2 flex-grow-1 flex-md-grow-0 min-w-0" style="max-width: 100%;">
+                        <div class="rounded-3 p-2 d-flex align-items-center justify-content-center text-white flex-shrink-0" style="background: rgba(255, 255, 255, 0.22); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); width: 36px; height: 36px;">
+                            <i class="bi bi-shop-window fs-5 text-white"></i>
                         </div>
 
-                        <!-- Search Bar right next to Title -->
-                        <div class="position-relative" style="width: 240px;">
-                            <i class="bi bi-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted" style="font-size: 0.8rem; z-index: 5;"></i>
-                            <input type="text" id="branchSearchInput" class="form-control form-control-sm border-0 bg-white rounded-pill ps-5 pe-3 py-1.5 text-xs fw-semibold shadow-sm w-100" placeholder="Search code or name..." oninput="filterBranches()" style="color: #1e293b; font-size: 0.78rem;">
+                        <!-- Search Bar -->
+                        <div class="position-relative flex-grow-1 min-w-0" style="max-width: 280px;">
+                            <i class="bi bi-search position-absolute top-50 start-0 translate-middle-y ms-3 text-primary" style="font-size: 0.8rem; z-index: 5;"></i>
+                            <input type="text" id="branchSearchInput" class="form-control form-control-sm border-0 bg-white rounded-pill ps-5 pe-3 py-1 text-xs fw-semibold shadow-sm w-100" placeholder="Search branch code or name..." oninput="filterBranches()" style="color: #1e293b; font-size: 0.78rem;">
                         </div>
                     </div>
 
                     <!-- Right: Action Buttons -->
                     {% if user.role == 'owner' %}
-                    <div class="d-flex align-items-center gap-2 flex-wrap ms-auto ms-md-0">
-                        <a href="{% url 'export_branches_csv' %}" class="btn btn-sm btn-light fw-semibold rounded-pill px-3 py-1.5 text-xs shadow-sm d-inline-flex align-items-center gap-1">
-                            <i class="bi bi-file-earmark-spreadsheet text-success"></i> Export CSV
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <a href="{% url 'export_branches_csv' %}" class="btn btn-sm btn-light fw-bold rounded-pill px-3 py-1 text-xs shadow-sm d-inline-flex align-items-center gap-1 text-success">
+                            <i class="bi bi-file-earmark-spreadsheet-fill"></i> Export CSV
                         </a>
-                        <button class="btn btn-sm rounded-pill px-3.5 py-1.5 text-xs fw-bold text-white shadow-sm d-inline-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#addBranchModal" style="background: #0f172a; border: none;">
-                            <i class="bi bi-plus-lg me-1"></i>Create Branch
+                        <button class="btn btn-sm rounded-pill px-3 py-1 text-xs fw-bold text-white shadow-sm d-inline-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#addBranchModal" style="background: linear-gradient(135deg, #10b981, #059669); border: 1px solid rgba(255,255,255,0.25);">
+                            <i class="bi bi-plus-lg"></i>Create Branch
                         </button>
                     </div>
                     {% endif %}
@@ -401,7 +478,7 @@
                 <!-- Table Container -->
                 <div class="table-responsive rounded-3 border border-light" style="-webkit-overflow-scrolling: touch;">
                     <table class="table align-middle mb-0" style="font-size: 0.85rem;">
-                        <thead style="background: #f8fafc; color: #475569;">
+                        <thead style="background: linear-gradient(90deg, #eef2ff 0%, #f5f3ff 50%, #ecfdf5 100%); color: #312e81;">
                             <tr class="text-uppercase text-xxs tracking-wider border-bottom" style="font-weight: 800;">
                                 <th class="py-3 px-3.5 sortable-th" onclick="sortBranchTable(0)" title="Click to sort by Code/ID" style="width: 110px; white-space: nowrap;">
                                     Code / ID <i class="bi bi-arrow-down-up ms-1 branch-sort-icon" id="bsort-0"></i>
@@ -421,11 +498,11 @@
                                 <th class="py-3 px-3.5 sortable-th text-center" onclick="sortBranchTable(5)" title="Click to sort by Staff Count" style="width: 120px; white-space: nowrap;">
                                     Staff Count <i class="bi bi-arrow-down-up ms-1 branch-sort-icon" id="bsort-5"></i>
                                 </th>
-                                <th class="py-3 px-3.5 sortable-th" onclick="sortBranchTable(6)" title="Click to sort by Monthly Goal" style="width: 160px; white-space: nowrap;">
-                                    Monthly Goal <i class="bi bi-arrow-down-up ms-1 branch-sort-icon" id="bsort-6"></i>
+                                <th class="py-3 px-3.5 sortable-th" onclick="sortBranchTable(6)" title="Click to sort by Sales Goal" style="width: 185px; white-space: nowrap;">
+                                    Sales Goal <i class="bi bi-arrow-down-up ms-1 branch-sort-icon" id="bsort-6"></i>
                                 </th>
                                 {% if user.role == 'owner' %}
-                                <th class="py-3 px-3.5 text-center" style="width: 120px; white-space: nowrap;">Actions</th>
+                                <th class="py-3 px-3.5 text-center" style="width: 190px; white-space: nowrap;">Actions</th>
                                 {% endif %}
                             </tr>
                         </thead>
@@ -478,15 +555,24 @@
                                             {% endif %}
                                         </span>
                                         {% if user.role == 'owner' %}
-                                        <button class="btn btn-sm btn-link p-0 text-warning" 
-                                                onclick="quickAutoSetGoal('{{ branch.id }}')" 
-                                                title="Quick Auto-Set 110% of last month sales">
-                                            <i class="bi bi-lightning-charge-fill" style="font-size: 13px;"></i>
+                                        <button class="btn btn-xs rounded-pill border-0 px-2 py-0.5 fw-semibold d-inline-flex align-items-center gap-0.5"
+                                                onclick="quickAutoSetGoal(event, '{{ branch.id }}', '{{ branch.current_goal_start_iso|default:'' }}', '{{ branch.current_goal_end_iso|default:'' }}')" 
+                                                title="Quick Auto-Set 110% of previous period sales"
+                                                style="font-size: 0.64rem; background: #fef3c7; color: #b45309;">
+                                            <i class="bi bi-lightning-charge-fill"></i> Auto 110%
                                         </button>
                                         {% endif %}
                                     </div>
                                     {% if branch.current_goal > 0 %}
-                                    <div style="width: 110px;" class="mt-1">
+                                    {% if branch.current_goal_period %}
+                                    <div class="text-muted mt-0.5" style="font-size: 0.65rem;">
+                                        <i class="bi bi-calendar-range me-0.5"></i>{{ branch.current_goal_period }}
+                                        {% if branch.current_goal_is_upcoming %}
+                                            <span class="badge bg-info bg-opacity-10 text-info ms-1 px-1.5 py-0" style="font-size: 0.6rem;">Upcoming</span>
+                                        {% endif %}
+                                    </div>
+                                    {% endif %}
+                                    <div style="width: 120px;" class="mt-1">
                                         <div class="d-flex justify-content-between text-xxs text-muted mb-0.5">
                                             <span>Progress:</span>
                                             <span class="fw-bold text-dark">{{ branch.current_goal_percent }}%</span>
@@ -500,21 +586,23 @@
                                     {% endif %}
                                 </td>
                                 {% if user.role == 'owner' %}
-                                <td class="py-3 px-3.5 text-center">
-                                    <div class="d-flex align-items-center justify-content-center gap-2">
-                                        <button class="btn btn-sm border-0 rounded-circle p-0 d-inline-flex align-items-center justify-content-center shadow-xs" 
+                                <td class="py-3 px-3.5 text-center text-nowrap">
+                                    <div class="d-inline-flex align-items-center justify-content-center gap-1.5">
+                                        <button class="btn btn-sm border-0 rounded-pill px-2.5 py-1 d-inline-flex align-items-center gap-1 fw-semibold shadow-xs" 
                                                 onclick="openEditBranchModal('{{ branch.id }}', '{{ branch.name|escapejs }}', '{{ branch.location|escapejs }}', '{{ branch.contact_number|default:''|escapejs }}', '{{ branch.invoice_prefix|escapejs }}')" 
                                                 title="Edit Branch Information" 
-                                                style="width: 32px; height: 32px; background: #e0e7ff; color: #4338ca;"
+                                                style="font-size: 0.72rem; background: #e0e7ff; color: #4338ca;"
                                                 onmouseover="this.style.background='#c7d2fe'" onmouseout="this.style.background='#e0e7ff'">
-                                            <i class="bi bi-pencil-fill" style="font-size: 0.75rem;"></i>
+                                            <i class="bi bi-pencil-fill" style="font-size: 0.68rem;"></i>
+                                            <span>Edit</span>
                                         </button>
-                                        <button class="btn btn-sm border-0 rounded-circle p-0 d-inline-flex align-items-center justify-content-center shadow-xs" 
-                                                onclick="openSetGoalModal('{{ branch.id }}', '{{ branch.name|escapejs }}', '{{ branch.current_goal }}')" 
-                                                title="Set Monthly Sales Target Goal" 
-                                                style="width: 32px; height: 32px; background: #d1fae5; color: #047857;"
+                                        <button class="btn btn-sm border-0 rounded-pill px-2.5 py-1 d-inline-flex align-items-center gap-1 fw-semibold shadow-xs" 
+                                                onclick="openSetGoalModal('{{ branch.id }}', '{{ branch.name|escapejs }}', '{{ branch.current_goal }}', '{{ branch.current_goal_start_iso|default:'' }}', '{{ branch.current_goal_end_iso|default:'' }}')" 
+                                                title="Set Branch Sales Goal (From Date – To Date)" 
+                                                style="font-size: 0.72rem; background: #d1fae5; color: #047857;"
                                                 onmouseover="this.style.background='#a7f3d0'" onmouseout="this.style.background='#d1fae5'">
-                                            <i class="bi bi-bullseye" style="font-size: 0.75rem;"></i>
+                                            <i class="bi bi-bullseye" style="font-size: 0.72rem;"></i>
+                                            <span>{% if branch.current_goal > 0 %}Edit Goal{% else %}Set Goal{% endif %}</span>
                                         </button>
                                     </div>
                                 </td>
@@ -623,6 +711,23 @@
         background-color: #6366f1 !important;
         color: #ffffff !important;
     }
+    @media (max-width: 767.98px) {
+        .staff-toolbar {
+            padding: 12px 14px;
+        }
+        #staffFilterForm {
+            width: 100%;
+        }
+        #staffFilterForm > div {
+            flex: 1 1 140px;
+            max-width: 100%;
+        }
+        #staffFilterForm input,
+        #staffFilterForm select {
+            width: 100% !important;
+            min-width: 0 !important;
+        }
+    }
     </style>
 
     <div class="animate-fade-in" id="staff">
@@ -636,7 +741,7 @@
                     <div>
                         <h6><i class="bi bi-people-fill me-2"></i>Team Management</h6>
                         <div class="d-flex align-items-center gap-3 mt-1">
-                            <span style="color:rgba(255,255,255,0.75);font-size:0.73rem;">{% if total_staff_count %}{{ total_staff_count }}{% else %}{{ staff_list|length }}{% endif %} members</span>
+                            <span id="staffTotalMembersCount" style="color:rgba(255,255,255,0.75);font-size:0.73rem;">{{ total_staff_count|default:0 }} members</span>
                             <span class="d-flex align-items-center gap-1" onclick="showStaffStatusModal('online')" style="color:#86efac;font-size:0.73rem;cursor:pointer;">
                                 <span class="s-online-dot s-dot-on"></span>
                                 Online: <strong id="onlineStaffCount">0</strong>
@@ -654,7 +759,10 @@
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3">
                 <!-- Left Action Buttons -->
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <a href="{% url 'export_staff_csv' %}" class="btn btn-sm btn-light fw-semibold rounded-pill px-3 d-inline-flex align-items-center gap-1" style="font-size:0.75rem;">
+                    <a id="exportStaffCsvLink"
+                       href="{% url 'export_staff_csv' %}?branch_filter={{ branch_filter|urlencode }}&role_filter={{ role_filter|urlencode }}&status_filter={{ status_filter|urlencode }}&staff_search={{ staff_search|urlencode }}"
+                       onclick="syncExportStaffCsvHref()"
+                       class="btn btn-sm btn-light fw-semibold rounded-pill px-3 d-inline-flex align-items-center gap-1" style="font-size:0.75rem;">
                         <i class="bi bi-file-earmark-spreadsheet text-success"></i> Export CSV
                     </a>
                     <button class="btn btn-sm btn-light fw-semibold rounded-pill px-3 d-inline-flex align-items-center gap-1" style="font-size:0.75rem;" data-bs-toggle="modal" data-bs-target="#addStaffModal">
@@ -723,7 +831,7 @@
                         <th style="min-width:110px;">Role</th>
                         <th style="min-width:160px;">Branches</th>
                         <th style="min-width:200px;">Permissions</th>
-                        <th class="text-center" style="min-width:130px;">Toggles</th>
+                        <th class="text-center" style="min-width:190px;">Toggles</th>
                         <th class="text-center" style="min-width:80px;">Actions</th>
                     </tr>
                 </thead>
@@ -808,24 +916,26 @@
                     <!-- Permissions -->
                     <td>
                         <div class="d-flex flex-wrap gap-1">
-                            <span class="s-perm {% if staff.has_pos_access %}s-perm-on{% else %}s-perm-off{% endif %}">
+                            <span id="posBadge{{ staff.id }}" class="s-perm {% if staff.can_access_pos %}s-perm-on{% else %}s-perm-off{% endif %}">
                                 <i class="bi bi-receipt" style="font-size:0.6rem;"></i>POS
                             </span>
-                            <span class="s-perm {% if staff.has_attendance_access %}s-perm-on{% else %}s-perm-off{% endif %}">
+                            <span id="attBadge{{ staff.id }}" class="s-perm {% if staff.can_access_attendance %}s-perm-on{% else %}s-perm-off{% endif %}">
                                 <i class="bi bi-clock" style="font-size:0.6rem;"></i>Att.
                             </span>
-                            <span class="s-perm {% if staff.has_product_rights %}s-perm-on{% else %}s-perm-off{% endif %}">
+                            {% if staff.role != 'sales_staff' %}
+                            <span id="prodBadge{{ staff.id }}" class="s-perm {% if staff.is_system_admin or staff.has_product_rights %}s-perm-on{% else %}s-perm-off{% endif %}">
                                 <i class="bi bi-box" style="font-size:0.6rem;"></i>Prod.
                             </span>
-                            <span class="s-perm {% if staff.has_bill_edit_rights %}s-perm-on{% else %}s-perm-off{% endif %}">
+                            <span id="editBadge{{ staff.id }}" class="s-perm {% if staff.can_edit_bills %}s-perm-on{% else %}s-perm-off{% endif %}">
                                 <i class="bi bi-pencil" style="font-size:0.6rem;"></i>Edit
                             </span>
+                            {% endif %}
                         </div>
                     </td>
 
                     <!-- Toggles -->
                     <td class="text-center">
-                        <div class="d-flex align-items-center justify-content-center gap-3">
+                        <div class="d-flex align-items-center justify-content-center gap-2 flex-nowrap">
                             <div class="d-flex flex-column align-items-center" style="gap:1px;">
                                 <span style="font-size:0.58rem;color:#94a3b8;font-weight:700;text-transform:uppercase;">Active</span>
                                 <input class="form-check-input s-mini-switch" type="checkbox"
@@ -838,18 +948,28 @@
                                 <span style="font-size:0.58rem;color:#94a3b8;font-weight:700;text-transform:uppercase;">POS</span>
                                 <input class="form-check-input s-mini-switch" type="checkbox"
                                     id="posAccessSwitch{{ staff.id }}"
-                                    {% if staff.has_pos_access %}checked{% endif %}
+                                    {% if staff.can_access_pos %}checked{% endif %}
                                     onchange="togglePosAccess('{{ staff.id }}', this.checked)"
-                                    {% if staff.role == 'owner' %}disabled title="Admins always have access"{% endif %}>
+                                    {% if staff.is_system_admin %}disabled title="Admins always have access"{% endif %}>
                             </div>
                             <div class="d-flex flex-column align-items-center" style="gap:1px;">
                                 <span style="font-size:0.58rem;color:#94a3b8;font-weight:700;text-transform:uppercase;">Att.</span>
                                 <input class="form-check-input s-mini-switch" type="checkbox"
                                     id="attendanceAccessSwitch{{ staff.id }}"
-                                    {% if staff.has_attendance_access %}checked{% endif %}
+                                    {% if staff.can_access_attendance %}checked{% endif %}
                                     onchange="toggleAttendanceAccess('{{ staff.id }}', this.checked)"
-                                    {% if staff.role == 'owner' %}disabled title="Admins always have access"{% endif %}>
+                                    {% if staff.is_system_admin %}disabled title="Admins always have access"{% endif %}>
                             </div>
+                            {% if staff.role != 'sales_staff' %}
+                            <div class="d-flex flex-column align-items-center" style="gap:1px;">
+                                <span style="font-size:0.58rem;color:#94a3b8;font-weight:700;text-transform:uppercase;">Edit</span>
+                                <input class="form-check-input s-mini-switch" type="checkbox"
+                                    id="billEditSwitch{{ staff.id }}"
+                                    {% if staff.can_edit_bills or staff.has_product_rights %}checked{% endif %}
+                                    onchange="toggleBillEditRights('{{ staff.id }}', this.checked)"
+                                    {% if staff.is_system_admin %}disabled title="Admins always have product & bill edit rights"{% else %}title="Toggle Product & Bill Edit Rights"{% endif %}>
+                            </div>
+                            {% endif %}
                         </div>
                     </td>
 
@@ -857,7 +977,7 @@
                     <td class="text-center">
                         <div class="d-flex align-items-center justify-content-center gap-2">
                             <button class="s-act-btn s-act-edit" title="Edit Staff"
-                                onclick="openEditStaffModal('{{ staff.id }}', '{{ staff.username }}', '{{ staff.first_name }}', '{{ staff.last_name }}', '{{ staff.role }}', '{{ staff.branch_ids_str }}', '{{ staff.employee_id|default:'' }}', '{{ staff.mobile_number|default:''|escapejs }}', '{{ staff.address|default:''|escapejs }}', '{{ staff.date_of_joining|date:"Y-m-d"|default:'' }}', '{{ staff.date_of_exit|date:"Y-m-d"|default:'' }}', {% if staff.has_pos_access %}true{% else %}false{% endif %}, {% if staff.has_attendance_access %}true{% else %}false{% endif %}, '{{ staff.active_branch.id|default:'' }}', '{{ staff.designation|default:''|escapejs }}', '{{ staff.bank_name|default:''|escapejs }}', '{{ staff.account_number|default:''|escapejs }}', '{{ staff.ifsc_code|default:''|escapejs }}')">
+                                onclick="openEditStaffModal('{{ staff.id }}', '{{ staff.username }}', '{{ staff.first_name }}', '{{ staff.last_name }}', '{{ staff.role }}', '{{ staff.branch_ids_str }}', '{{ staff.employee_id|default:'' }}', '{{ staff.mobile_number|default:''|escapejs }}', '{{ staff.address|default:''|escapejs }}', '{{ staff.date_of_joining|date:"Y-m-d"|default:'' }}', '{{ staff.date_of_exit|date:"Y-m-d"|default:'' }}', {% if staff.has_pos_access %}true{% else %}false{% endif %}, {% if staff.has_attendance_access %}true{% else %}false{% endif %}, '{{ staff.active_branch.id|default:'' }}', '{{ staff.designation|default:''|escapejs }}', '{{ staff.bank_name|default:''|escapejs }}', '{{ staff.account_number|default:''|escapejs }}', '{{ staff.ifsc_code|default:''|escapejs }}', {% if staff.has_product_rights %}true{% else %}false{% endif %}, {% if staff.has_bill_edit_rights %}true{% else %}false{% endif %})">
                                 <i class="bi bi-pencil-square"></i>
                             </button>
                         </div>
@@ -924,7 +1044,7 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden animate-fade-in">
             <div class="modal-header bg-light border-0">
-                <h5 class="modal-title fw-bold" id="setBranchGoalModalLabel"><i class="bi bi-target text-success me-2"></i>Set Branch Monthly Goal</h5>
+                <h5 class="modal-title fw-bold" id="setBranchGoalModalLabel"><i class="bi bi-bullseye text-success me-2"></i>Set Branch Sales Goal</h5>
                 <button type="button" class="btn-close shadow-none" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form id="branchGoalForm" onsubmit="saveBranchGoal(event)">
@@ -935,30 +1055,47 @@
                         <label class="form-label x-small text-muted fw-bold text-uppercase">Branch Name</label>
                         <input type="text" id="goalBranchName" class="form-control rounded-pill shadow-sm border-0 bg-light px-3" disabled>
                     </div>
-                    <div class="row">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-1 mb-2">
+                        <span class="x-small text-muted fw-bold text-uppercase">Goal Date Range</span>
+                        <div class="d-flex gap-1">
+                            <button type="button" class="btn btn-outline-secondary btn-xs rounded-pill px-2 py-0.5" style="font-size: 0.68rem;" onclick="applyGoalDatePreset('7d')">7 Days</button>
+                            <button type="button" class="btn btn-outline-secondary btn-xs rounded-pill px-2 py-0.5" style="font-size: 0.68rem;" onclick="applyGoalDatePreset('15d')">15 Days</button>
+                            <button type="button" class="btn btn-outline-secondary btn-xs rounded-pill px-2 py-0.5" style="font-size: 0.68rem;" onclick="applyGoalDatePreset('month')">This Month</button>
+                        </div>
+                    </div>
+                    <div class="row g-2">
                         <div class="col-6 mb-3">
-                            <label class="form-label x-small text-muted fw-bold text-uppercase">Month</label>
-                            <input type="month" name="month" id="goalMonth" class="form-control rounded-pill shadow-sm border-0 bg-light px-3" required onchange="fetchGoalSuggestion()">
+                            <label class="form-label x-small text-muted fw-bold text-uppercase" for="goalStartDate">From Date</label>
+                            <input type="date" name="start_date" id="goalStartDate" class="form-control rounded-pill shadow-sm border-0 bg-light px-3" required onchange="onGoalDateChange()">
                         </div>
                         <div class="col-6 mb-3">
-                            <label class="form-label x-small text-muted fw-bold text-uppercase">Target Sales (₹)</label>
-                            <input type="number" name="target_sales" id="goalTargetSales" class="form-control rounded-pill shadow-sm border-0 bg-light px-3" required>
+                            <label class="form-label x-small text-muted fw-bold text-uppercase" for="goalEndDate">To Date</label>
+                            <input type="date" name="end_date" id="goalEndDate" class="form-control rounded-pill shadow-sm border-0 bg-light px-3" required onchange="onGoalDateChange()">
                         </div>
+                    </div>
+                    <div id="goalDateError" class="alert alert-danger py-1.5 px-3 text-xs rounded-3 mb-3 d-none">
+                        <i class="bi bi-exclamation-triangle-fill me-1"></i>To Date must be on or after From Date.
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label x-small text-muted fw-bold text-uppercase" for="goalTargetSales">Target Sales (₹)</label>
+                        <input type="number" name="target_sales" id="goalTargetSales" min="1" class="form-control rounded-pill shadow-sm border-0 bg-light px-3" placeholder="Enter target amount..." required>
                     </div>
                     <div class="card bg-light border-0 p-3 mt-2">
                         <div class="d-flex justify-content-between text-xs">
-                            <span class="text-muted">Previous Month Sales:</span>
+                            <span id="goalPrevPeriodLabel" class="text-muted">Previous Period Sales:</span>
                             <span id="goalPrevSales" class="fw-bold">₹0</span>
                         </div>
-                        <div class="d-flex justify-content-between text-xs mt-1">
+                        <div class="d-flex justify-content-between align-items-center text-xs mt-1.5">
                             <span class="text-muted">Suggested Goal (110%):</span>
-                            <span id="goalSuggestedVal" class="text-success fw-bold" onclick="applyGoalSuggestion()" style="cursor: pointer;" title="Click to use this value">₹0</span>
+                            <button type="button" id="goalSuggestedVal" class="btn btn-xs btn-outline-success rounded-pill px-2.5 py-0.5 fw-bold" style="font-size: 0.72rem;" onclick="applyGoalSuggestion()" title="Click to fill this suggested target">₹0</button>
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer bg-light border-0 p-3">
                     <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-success rounded-pill px-4">Save Goal</button>
+                    <button type="submit" id="saveGoalSubmitBtn" class="btn btn-success rounded-pill px-4 fw-semibold">
+                        <i class="bi bi-check-circle-fill me-1"></i><span id="saveGoalSubmitText">Save Sales Goal</span>
+                    </button>
                 </div>
             </form>
         </div>
@@ -1097,7 +1234,7 @@
                                         </div>
                                         <div class="col-6 mb-2">
                                             <label class="form-label small text-muted fw-bold text-uppercase">Role</label>
-                                            <select name="role" id="addStaffRole" class="form-select no-search rounded-pill shadow-sm border-0 bg-light px-3" data-no-search="true" required>
+                                            <select name="role" id="addStaffRole" class="form-select no-search rounded-pill shadow-sm border-0 bg-light px-3" data-no-search="true" onchange="syncStaffBillEditVisibility('addStaffRole', 'addStaffBillEditWrap', 'id_has_bill_edit_rights')" required>
                                                 <option value="owner">Admin</option>
                                                 <option value="regional_manager">Regional Manager</option>
                                                 <option value="manager">Manager</option>
@@ -1123,6 +1260,13 @@
                                         <div class="col-6 mb-2">
                                             <label class="form-label small text-muted fw-bold text-uppercase">Attendance Access</label>
                                             {{ staff_form.has_attendance_access }}
+                                        </div>
+                                        <div class="col-12 mb-2 d-none" id="addStaffBillEditWrap">
+                                            <label class="form-label small text-muted fw-bold text-uppercase">Edit Rights (Bill &amp; Product)</label>
+                                            <div class="form-check form-switch mt-1">
+                                                <input class="form-check-input" type="checkbox" name="has_bill_edit_rights" id="id_has_bill_edit_rights" style="transform: scale(1.15);" onchange="document.getElementById('id_has_product_rights').checked = this.checked;">
+                                                <input class="d-none" type="checkbox" name="has_product_rights" id="id_has_product_rights">
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -1234,7 +1378,7 @@
                                         </div>
                                         <div class="col-6 mb-2">
                                             <label class="form-label small text-muted fw-bold text-uppercase">Role</label>
-                                             <select name="role" id="editStaffRole" class="form-select no-search rounded-pill shadow-sm border-0 bg-light px-3" data-no-search="true" required>
+                                             <select name="role" id="editStaffRole" class="form-select no-search rounded-pill shadow-sm border-0 bg-light px-3" data-no-search="true" onchange="syncStaffBillEditVisibility('editStaffRole', 'editStaffBillEditWrap', 'editStaffCombinedEdit')" required>
                                                   <option value="owner">Admin</option>
                                                   <option value="regional_manager">Regional Manager</option>
                                                   <option value="manager">Manager</option>
@@ -1259,6 +1403,14 @@
                                             <label class="form-label small text-muted fw-bold text-uppercase">Attendance Access</label>
                                             <div class="form-check form-switch mt-1">
                                                 <input class="form-check-input" type="checkbox" name="has_attendance_access" id="editStaffAttendanceAccess" style="transform: scale(1.15);">
+                                            </div>
+                                        </div>
+                                        <div class="col-12 mb-2" id="editStaffBillEditWrap">
+                                            <label class="form-label small text-muted fw-bold text-uppercase">Edit Rights (Bill &amp; Product)</label>
+                                            <div class="form-check form-switch mt-1">
+                                                <input class="form-check-input" type="checkbox" id="editStaffCombinedEdit" style="transform: scale(1.15);" onchange="document.getElementById('editStaffBillEditRights').checked = this.checked; document.getElementById('editStaffProductRights').checked = this.checked;">
+                                                <input class="d-none" type="checkbox" name="has_bill_edit_rights" id="editStaffBillEditRights">
+                                                <input class="d-none" type="checkbox" name="has_product_rights" id="editStaffProductRights">
                                             </div>
                                         </div>
                                     </div>
@@ -1537,7 +1689,20 @@
         modal.show();
     }
 
-    function openEditStaffModal(id, username, firstName, lastName, role, branchIdsStr, employeeId, mobileNumber, address, dateOfJoining, dateOfExit, hasPosAccess, hasAttendanceAccess, activeBranchId, designation, bankName, accountNumber, ifscCode) {
+    function syncStaffBillEditVisibility(roleSelectId, wrapId, checkboxId) {
+        const roleEl = document.getElementById(roleSelectId);
+        const wrapEl = document.getElementById(wrapId);
+        const cbEl = document.getElementById(checkboxId);
+        if (!roleEl || !wrapEl) return;
+        const isSalesStaff = roleEl.value === 'sales_staff';
+        wrapEl.classList.toggle('d-none', isSalesStaff);
+        if (isSalesStaff && cbEl) {
+            cbEl.checked = false;
+            cbEl.dispatchEvent(new Event('change'));
+        }
+    }
+
+    function openEditStaffModal(id, username, firstName, lastName, role, branchIdsStr, employeeId, mobileNumber, address, dateOfJoining, dateOfExit, hasPosAccess, hasAttendanceAccess, activeBranchId, designation, bankName, accountNumber, ifscCode, hasProductRights, hasBillEditRights) {
         document.getElementById('editStaffForm').action = `/users/staff/edit/${id}/`;
         document.getElementById('editStaffUsername').value = username;
         document.getElementById('editStaffFirstName').value = firstName;
@@ -1554,6 +1719,9 @@
         if (document.getElementById('editStaffIfscCode')) document.getElementById('editStaffIfscCode').value = (ifscCode === 'None' || !ifscCode) ? '' : ifscCode;
         document.getElementById('editStaffPosAccess').checked = hasPosAccess;
         document.getElementById('editStaffAttendanceAccess').checked = hasAttendanceAccess;
+        if (document.getElementById('editStaffBillEditRights')) document.getElementById('editStaffBillEditRights').checked = !!hasBillEditRights;
+        if (document.getElementById('editStaffProductRights')) document.getElementById('editStaffProductRights').checked = !!hasProductRights;
+        if (document.getElementById('editStaffCombinedEdit')) document.getElementById('editStaffCombinedEdit').checked = !!(hasBillEditRights && hasProductRights);
 
         const activeBranchEl = document.getElementById('editStaffActiveBranch');
         if (activeBranchEl) {
@@ -1566,6 +1734,7 @@
         } else if (roleEl) {
             roleEl.value = role;
         }
+        syncStaffBillEditVisibility('editStaffRole', 'editStaffBillEditWrap', 'editStaffCombinedEdit');
 
         const picker = document.getElementById('branchPickerEdit');
         const checkboxes = picker.querySelectorAll('input[type="checkbox"]');
@@ -1645,12 +1814,20 @@
             return response.json();
         })
         .then(data => {
-            if (data && data.status !== 'success') {
+            if (data && data.status === 'success') {
+                const badge = document.getElementById(`posBadge${staffId}`);
+                if (badge) {
+                    badge.classList.toggle('s-perm-on', !!data.has_pos_access);
+                    badge.classList.toggle('s-perm-off', !data.has_pos_access);
+                }
+            } else {
                 alert('Failed to update POS access.');
             }
         })
         .catch((err) => {
             console.error(err);
+            const sw = document.getElementById(`posAccessSwitch${staffId}`);
+            if (sw) sw.checked = !hasPosAccess;
             alert('Failed to update POS access. Please check your connection or session.');
         });
     }
@@ -1678,13 +1855,67 @@
             return response.json();
         })
         .then(data => {
-            if (data && data.status !== 'success') {
+            if (data && data.status === 'success') {
+                const badge = document.getElementById(`attBadge${staffId}`);
+                if (badge) {
+                    badge.classList.toggle('s-perm-on', !!data.has_attendance_access);
+                    badge.classList.toggle('s-perm-off', !data.has_attendance_access);
+                }
+            } else {
                 alert('Failed to update Attendance access.');
             }
         })
         .catch((err) => {
             console.error(err);
+            const sw = document.getElementById(`attendanceAccessSwitch${staffId}`);
+            if (sw) sw.checked = !hasAttendanceAccess;
             alert('Failed to update Attendance access. Please check your connection or session.');
+        });
+    }
+
+    function toggleBillEditRights(staffId, hasBillEditRights) {
+        const csrfEl = document.querySelector('[name=csrfmiddlewaretoken]');
+        if (!csrfEl) { alert('CSRF token not found.'); return; }
+        fetch(`/users/staff/toggle-bill-edit-rights/${staffId}/`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrfEl.value
+            },
+            body: JSON.stringify({ has_bill_edit_rights: hasBillEditRights, sync_product_rights: true })
+        })
+        .then(response => {
+            if (response.redirected || response.status === 401 || response.status === 302) {
+                alert('Session expired. Please reload the page to log in again.');
+                window.location.reload();
+                return;
+            }
+            if (!response.ok) {
+                throw new Error('Server returned error status ' + response.status);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data && data.status === 'success') {
+                const editBadge = document.getElementById(`editBadge${staffId}`);
+                if (editBadge) {
+                    editBadge.classList.toggle('s-perm-on', !!data.has_bill_edit_rights);
+                    editBadge.classList.toggle('s-perm-off', !data.has_bill_edit_rights);
+                }
+                const prodBadge = document.getElementById(`prodBadge${staffId}`);
+                if (prodBadge) {
+                    prodBadge.classList.toggle('s-perm-on', !!data.has_product_rights);
+                    prodBadge.classList.toggle('s-perm-off', !data.has_product_rights);
+                }
+            } else {
+                alert('Failed to update Edit rights.');
+            }
+        })
+        .catch((err) => {
+            console.error(err);
+            const sw = document.getElementById(`billEditSwitch${staffId}`);
+            if (sw) sw.checked = !hasBillEditRights;
+            alert('Failed to update Edit rights. Please check your connection or session.');
         });
     }
 
@@ -1822,8 +2053,24 @@
         filterStaff();
     };
 
+    window.syncExportStaffCsvHref = function() {
+        const exportLink = document.getElementById('exportStaffCsvLink');
+        if (!exportLink) return;
+        const sEl = document.getElementById('staffSearchInput');
+        const bEl = document.getElementById('branchFilterSelect');
+        const rEl = document.getElementById('roleFilterSelect');
+        const stEl = document.getElementById('statusFilterSelect');
+        const searchVal = sEl ? sEl.value.trim() : '';
+        const branchVal = bEl ? bEl.value : 'all';
+        const roleVal = rEl ? rEl.value : 'all';
+        const statusVal = stEl ? stEl.value : 'active';
+        const baseCsvUrl = "{% url 'export_staff_csv' %}";
+        exportLink.href = `${baseCsvUrl}?branch_filter=${encodeURIComponent(branchVal)}&role_filter=${encodeURIComponent(roleVal)}&status_filter=${encodeURIComponent(statusVal)}&staff_search=${encodeURIComponent(searchVal)}`;
+    };
+
     let staffLiveAjaxTimer;
     window.triggerLiveStaffAjaxSearch = function(page = 1) {
+        syncExportStaffCsvHref();
         clearTimeout(staffLiveAjaxTimer);
         staffLiveAjaxTimer = setTimeout(() => {
             const sEl = document.getElementById('staffSearchInput');
@@ -1836,7 +2083,11 @@
             const roleVal = rEl ? rEl.value : 'all';
             const statusVal = stEl ? stEl.value : 'active';
             
+            syncExportStaffCsvHref();
             const url = `?tab=staff&page=${page}&staff_search=${encodeURIComponent(searchVal)}&branch_filter=${encodeURIComponent(branchVal)}&role_filter=${encodeURIComponent(roleVal)}&status_filter=${encodeURIComponent(statusVal)}`;
+            if (window.history && window.history.replaceState) {
+                window.history.replaceState(null, '', url);
+            }
             
             fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
                 .then(res => res.text())
@@ -1854,6 +2105,12 @@
                     const oldCount = document.querySelector('#staff-count-info');
                     if (newCount && oldCount) {
                         oldCount.innerHTML = newCount.innerHTML;
+                    }
+
+                    const newTotalBadge = doc.querySelector('#staffTotalMembersCount');
+                    const oldTotalBadge = document.querySelector('#staffTotalMembersCount');
+                    if (newTotalBadge && oldTotalBadge) {
+                        oldTotalBadge.innerHTML = newTotalBadge.innerHTML;
                     }
                     
                     const newFooterNav = doc.querySelector('.staff-section nav');
@@ -2186,16 +2443,77 @@
         enforceSingleBranchForStaff('editStaffModal', 'editStaffRole', 'branchPickerEdit');
     }
 
-    function openSetGoalModal(branchId, branchName, currentGoal) {
+    function _formatIsoDate(dt) {
+        const y = dt.getFullYear();
+        const m = String(dt.getMonth() + 1).padStart(2, '0');
+        const d = String(dt.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }
+
+    function _getDefaultMonthRange() {
+        const now = new Date();
+        const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+        const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+        return {
+            start: _formatIsoDate(firstDay),
+            end: _formatIsoDate(lastDay),
+        };
+    }
+
+    function applyGoalDatePreset(preset) {
+        const now = new Date();
+        let startDt, endDt;
+        if (preset === '7d') {
+            startDt = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            endDt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 6);
+        } else if (preset === '15d') {
+            startDt = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            endDt = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 14);
+        } else {
+            startDt = new Date(now.getFullYear(), now.getMonth(), 1);
+            endDt = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+        }
+        document.getElementById('goalStartDate').value = _formatIsoDate(startDt);
+        document.getElementById('goalEndDate').value = _formatIsoDate(endDt);
+        onGoalDateChange();
+    }
+
+    function onGoalDateChange() {
+        const startStr = document.getElementById('goalStartDate').value;
+        const endStr = document.getElementById('goalEndDate').value;
+        const errBox = document.getElementById('goalDateError');
+        const submitBtn = document.getElementById('saveGoalSubmitBtn');
+
+        if (startStr) {
+            document.getElementById('goalEndDate').min = startStr;
+        }
+        if (startStr && endStr && endStr < startStr) {
+            if (errBox) errBox.classList.remove('d-none');
+            if (submitBtn) submitBtn.disabled = true;
+            return;
+        }
+        if (errBox) errBox.classList.add('d-none');
+        if (submitBtn) submitBtn.disabled = false;
+        fetchGoalSuggestion();
+    }
+
+    function openSetGoalModal(branchId, branchName, currentGoal, existingStart, existingEnd) {
         document.getElementById('goalBranchId').value = branchId;
         document.getElementById('goalBranchName').value = branchName;
         
-        const now = new Date();
-        const year = now.getFullYear();
-        const month = String(now.getMonth() + 1).padStart(2, '0');
-        const currentMonthStr = `${year}-${month}`;
-        document.getElementById('goalMonth').value = currentMonthStr;
+        const defRange = _getDefaultMonthRange();
+        const startVal = existingStart || defRange.start;
+        const endVal = existingEnd || defRange.end;
+        document.getElementById('goalStartDate').value = startVal;
+        document.getElementById('goalEndDate').value = endVal;
+        document.getElementById('goalEndDate').min = startVal;
         document.getElementById('goalTargetSales').value = currentGoal > 0 ? currentGoal : '';
+        const errBox = document.getElementById('goalDateError');
+        if (errBox) errBox.classList.add('d-none');
+        const submitBtn = document.getElementById('saveGoalSubmitBtn');
+        if (submitBtn) submitBtn.disabled = false;
+        const submitText = document.getElementById('saveGoalSubmitText');
+        if (submitText) submitText.textContent = (Number(currentGoal) > 0) ? 'Update Sales Goal' : 'Save Sales Goal';
         
         fetchGoalSuggestion();
         
@@ -2205,17 +2523,23 @@
 
     function fetchGoalSuggestion() {
         const branchId = document.getElementById('goalBranchId').value;
-        const monthStr = document.getElementById('goalMonth').value;
-        if (!branchId || !monthStr) return;
+        const startStr = document.getElementById('goalStartDate').value;
+        const endStr = document.getElementById('goalEndDate').value;
+        if (!branchId || !startStr || !endStr || endStr < startStr) return;
         
         document.getElementById('goalSuggestedVal').textContent = 'Loading...';
         document.getElementById('goalPrevSales').textContent = 'Loading...';
         
-        fetch("{% url 'get_suggested_goal_ajax' %}?branch_id=" + branchId + "&month=" + monthStr)
+        const url = "{% url 'get_suggested_goal_ajax' %}?branch_id=" + encodeURIComponent(branchId) + "&start_date=" + encodeURIComponent(startStr) + "&end_date=" + encodeURIComponent(endStr);
+        fetch(url)
             .then(response => response.json())
             .then(data => {
                 if (data.success) {
-                    document.getElementById('goalSuggestedVal').textContent = data.suggested_sales;
+                    const labelEl = document.getElementById('goalPrevPeriodLabel');
+                    if (labelEl && data.prev_period_label) {
+                        labelEl.textContent = `Prev ${data.duration_days}d (${data.prev_period_label}):`;
+                    }
+                    document.getElementById('goalSuggestedVal').textContent = '₹' + data.suggested_sales;
                     document.getElementById('goalPrevSales').textContent = '₹' + data.previous_sales;
                     document.getElementById('goalSuggestedVal').dataset.val = data.suggested_sales;
                 } else {
@@ -2239,6 +2563,13 @@
 
     function saveBranchGoal(event) {
         event.preventDefault();
+        const startStr = document.getElementById('goalStartDate').value;
+        const endStr = document.getElementById('goalEndDate').value;
+        if (!startStr || !endStr || endStr < startStr) {
+            const errBox = document.getElementById('goalDateError');
+            if (errBox) errBox.classList.remove('d-none');
+            return;
+        }
         const form = document.getElementById('branchGoalForm');
         const formData = new FormData(form);
         
@@ -2263,16 +2594,16 @@
         });
     }
 
-    function quickAutoSetGoal(branchId) {
-        const now = new Date();
-        const year = now.getFullYear();
-        const month = String(now.getMonth() + 1).padStart(2, '0');
-        const currentMonthStr = `${year}-${month}`;
+    function quickAutoSetGoal(evt, branchId, existingStart, existingEnd) {
+        const defRange = _getDefaultMonthRange();
+        const startStr = existingStart || defRange.start;
+        const endStr = existingEnd || defRange.end;
         
-        const btn = event.currentTarget;
+        const btn = evt && evt.currentTarget ? evt.currentTarget : null;
         if (btn) btn.disabled = true;
         
-        fetch("{% url 'get_suggested_goal_ajax' %}?branch_id=" + branchId + "&month=" + currentMonthStr)
+        const suggestUrl = "{% url 'get_suggested_goal_ajax' %}?branch_id=" + encodeURIComponent(branchId) + "&start_date=" + encodeURIComponent(startStr) + "&end_date=" + encodeURIComponent(endStr);
+        fetch(suggestUrl)
             .then(response => response.json())
             .then(data => {
                 if (data.success) {
@@ -2280,7 +2611,8 @@
                     
                     const formData = new FormData();
                     formData.append('branch_id', branchId);
-                    formData.append('month', currentMonthStr);
+                    formData.append('start_date', startStr);
+                    formData.append('end_date', endStr);
                     formData.append('target_sales', targetVal);
                     
                     const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;

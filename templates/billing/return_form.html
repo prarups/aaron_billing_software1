@@ -10,13 +10,17 @@
 <div class="container py-4" style="max-width: 1200px;">
 
 
-    <!-- Header -->
-    <div class="text-center mb-4">
-        <div class="d-inline-flex align-items-center justify-content-center bg-warning bg-opacity-10 rounded-circle mb-3" style="width:64px;height:64px;">
-            <i class="bi bi-arrow-left-right fs-3 text-warning"></i>
+    <!-- Colorful Hero Header -->
+    <div class="billing-hero-banner mb-4 shadow-sm animate-fade-in" style="background: linear-gradient(120deg, #f59e0b 0%, #ea580c 52%, #e11d48 100%); box-shadow: 0 10px 25px -10px rgba(234, 88, 12, 0.45) !important;">
+        <div class="d-flex align-items-center gap-3">
+            <span class="billing-hero-icon" style="width: 48px; height: 48px; border-radius: 14px;">
+                <i class="bi bi-arrow-left-right fs-4 text-white"></i>
+            </span>
+            <div>
+                <h4 class="fw-bold mb-0 text-white">Process Return &amp; Exchange</h4>
+                <p class="text-white text-opacity-90 small mb-0">Select returned items, conditions, and choose exchange items</p>
+            </div>
         </div>
-        <h4 class="fw-bold mb-1">Process Return & Exchange</h4>
-        <p class="text-muted small mb-0">Select returned items, conditions, and choose exchange items</p>
     </div>
 
     <!-- Alerts -->
@@ -79,8 +83,8 @@
                         
                         <!-- LEFT COLUMN: 1. Items to Return -->
                         <div class="col-lg-6">
-                            <div class="card border-0 bg-light p-4 rounded-4 shadow-sm h-100">
-                                <div class="small fw-bold text-danger mb-3"><i class="bi bi-arrow-bar-left me-1"></i> 1. Items to Return</div>
+                            <div class="card border-0 p-3 p-md-4 rounded-4 shadow-sm h-100" style="background: linear-gradient(180deg, #fff1f2 0%, #ffffff 42%); border-top: 4px solid #e11d48 !important;">
+                                <div class="small fw-bold text-danger mb-3 d-flex align-items-center gap-2"><span class="badge rounded-pill text-white px-2 py-1" style="background: linear-gradient(135deg, #f43f5e, #e11d48);">1</span> Items to Return</div>
                                 
                                 <!-- Product Selection -->
                                 <div class="mb-3">
@@ -115,6 +119,11 @@
                                     </div>
                                 </div>
 
+                                <!-- Return Qty Inline Error -->
+                                <div id="returnQtyError" class="alert alert-danger border-0 rounded-3 py-1.5 px-3 small fw-semibold mb-2 d-none" role="alert">
+                                    <i class="bi bi-exclamation-triangle-fill me-1"></i><span id="returnQtyErrorText"></span>
+                                </div>
+
                                 <!-- Button to Add Return Item -->
                                 <button type="button" id="addReturnedItemBtn" class="btn btn-outline-danger w-100 rounded-pill py-2 fw-semibold text-xs mb-4">
                                     <i class="bi bi-plus-circle me-1"></i> Add to Return List
@@ -142,8 +151,8 @@
 
                         <!-- RIGHT COLUMN: 2. Exchange Replacements -->
                         <div class="col-lg-6">
-                            <div class="card border-0 bg-light p-4 rounded-4 shadow-sm h-100" id="replacementSection" style="border-left: 4px solid var(--bs-warning) !important;">
-                                <div class="small fw-bold text-success mb-3"><i class="bi bi-arrow-bar-right me-1"></i> 2. Exchange Replacements</div>
+                            <div class="card border-0 p-3 p-md-4 rounded-4 shadow-sm h-100" id="replacementSection" style="background: linear-gradient(180deg, #ecfdf5 0%, #ffffff 42%); border-top: 4px solid #059669 !important;">
+                                <div class="small fw-bold text-success mb-3 d-flex align-items-center gap-2"><span class="badge rounded-pill text-white px-2 py-1" style="background: linear-gradient(135deg, #10b981, #059669);">2</span> Exchange Replacements</div>
                                 
                                 <div class="alert alert-info border-0 rounded-3 py-1.5 px-3 small mb-3 text-xs" id="exchangeContextMsg"></div>
 
@@ -191,6 +200,11 @@
                                             Diff: ₹0
                                         </div>
                                     </div>
+                                </div>
+
+                                <!-- Exchange Qty Inline Error -->
+                                <div id="exchangeQtyError" class="alert alert-danger border-0 rounded-3 py-1.5 px-3 small fw-semibold mb-2 d-none" role="alert">
+                                    <i class="bi bi-exclamation-triangle-fill me-1"></i><span id="exchangeQtyErrorText"></span>
                                 </div>
 
                                 <!-- Button to Add Replacement Item -->
@@ -880,7 +894,24 @@
         }
 
         const replacementPrice = parseFloat(replacementOpt.getAttribute('data-price'));
-        const repQty = parseInt(replacementQtyInput.value) || 1;
+        const rawRepVal = (replacementQtyInput.value || '').trim();
+        const repQty = Number(rawRepVal);
+        const exchangeQtyErr = document.getElementById('exchangeQtyError');
+        const exchangeQtyErrText = document.getElementById('exchangeQtyErrorText');
+
+        // ── Negative / Zero / Non-integer Exchange Qty check ────────────
+        if (!rawRepVal || !Number.isInteger(repQty) || repQty < 1) {
+            priceDiffLabel.innerHTML = '<i class="bi bi-x-circle-fill me-1"></i>Invalid Qty';
+            priceDiffLabel.className = 'w-100 p-2 rounded-pill bg-danger bg-opacity-10 text-center fw-bold text-danger small';
+            replacementQtyInput.classList.add('is-invalid', 'border', 'border-danger');
+            if (exchangeQtyErrText) exchangeQtyErrText.textContent = 'Exchange quantity must be a whole number of at least 1 (0 or negative values are not allowed).';
+            if (exchangeQtyErr) exchangeQtyErr.classList.remove('d-none');
+            addReplacementItemBtn.disabled = true;
+            addReplacementItemBtn.classList.add('opacity-50');
+            return;
+        }
+        replacementQtyInput.classList.remove('is-invalid', 'border', 'border-danger');
+        if (exchangeQtyErr) exchangeQtyErr.classList.add('d-none');
 
         // Stock checks — strictly use actual branch shelf stock (matches Barcode Lookup & backend validation)
         const repStock = parseInt(replacementOpt.getAttribute('data-stock')) || 0;
@@ -968,20 +999,57 @@
         }
     }
 
+    // Live validation for Return Qty input (blocks 0, negative, decimal)
+    function validateReturnQtyInput() {
+        const retQtyErr = document.getElementById('returnQtyError');
+        const retQtyErrText = document.getElementById('returnQtyErrorText');
+        const opt = itemSelect.options[itemSelect.selectedIndex];
+        if (!opt || !opt.value) {
+            qtyInput.classList.remove('is-invalid', 'border', 'border-danger');
+            if (retQtyErr) retQtyErr.classList.add('d-none');
+            return true;
+        }
+        const rawVal = (qtyInput.value || '').trim();
+        const qty = Number(rawVal);
+        if (!rawVal || !Number.isInteger(qty) || qty < 1) {
+            qtyInput.classList.add('is-invalid', 'border', 'border-danger');
+            if (retQtyErrText) retQtyErrText.textContent = 'Return quantity must be a whole number of at least 1 (0 or negative values are not allowed).';
+            if (retQtyErr) retQtyErr.classList.remove('d-none');
+            return false;
+        }
+        qtyInput.classList.remove('is-invalid', 'border', 'border-danger');
+        if (retQtyErr) retQtyErr.classList.add('d-none');
+        return true;
+    }
+
+    qtyInput.addEventListener('input', function() {
+        validateReturnQtyInput();
+        calculateExchangeDifference();
+    });
+
     // Add to returned items list
     addReturnedItemBtn.addEventListener('click', function() {
         const opt = itemSelect.options[itemSelect.selectedIndex];
         if (!opt || !opt.value) { alert('Select a valid product to return first.'); return; }
-        
-        const qty = parseInt(qtyInput.value) || 1;
-        const maxQty = parseInt(opt.getAttribute('data-qty'));
+
+        if (!validateReturnQtyInput()) {
+            qtyInput.focus();
+            return;
+        }
+        const qty = parseInt(qtyInput.value, 10);
+        const maxQty = parseInt(opt.getAttribute('data-qty'), 10);
         
         const existingQty = returnedItems
             .filter(item => item.id == opt.value)
             .reduce((sum, item) => sum + item.quantity, 0);
 
         if (qty + existingQty > maxQty) {
-            alert(`Cannot add: Total return quantity (${qty + existingQty}) for this item would exceed the remaining returnable quantity (${maxQty}).`);
+            const retQtyErr = document.getElementById('returnQtyError');
+            const retQtyErrText = document.getElementById('returnQtyErrorText');
+            if (retQtyErrText) retQtyErrText.textContent = `Cannot add: Total return quantity (${qty + existingQty}) exceeds remaining returnable quantity (${maxQty}).`;
+            if (retQtyErr) retQtyErr.classList.remove('d-none');
+            qtyInput.classList.add('is-invalid', 'border', 'border-danger');
+            qtyInput.focus();
             return;
         }
 
@@ -1011,6 +1079,9 @@
 
         // Reset inputs and dispatch change event to cleanly update state
         itemSelect.value = '';
+        qtyInput.classList.remove('is-invalid', 'border', 'border-danger');
+        const retQtyErr = document.getElementById('returnQtyError');
+        if (retQtyErr) retQtyErr.classList.add('d-none');
         conditionInfo.style.display = 'none';
 
         refreshListsUI();
@@ -1020,8 +1091,19 @@
     addReplacementItemBtn.addEventListener('click', function() {
         const repOpt = replacementProductSelect.options[replacementProductSelect.selectedIndex];
         if (!repOpt || !repOpt.value) { alert('Select a replacement product to add.'); return; }
-        
-        const repQty = parseInt(replacementQtyInput.value) || 1;
+
+        const rawRepVal = (replacementQtyInput.value || '').trim();
+        const repQtyNum = Number(rawRepVal);
+        const exchangeQtyErr = document.getElementById('exchangeQtyError');
+        const exchangeQtyErrText = document.getElementById('exchangeQtyErrorText');
+        if (!rawRepVal || !Number.isInteger(repQtyNum) || repQtyNum < 1) {
+            replacementQtyInput.classList.add('is-invalid', 'border', 'border-danger');
+            if (exchangeQtyErrText) exchangeQtyErrText.textContent = 'Exchange quantity must be a whole number of at least 1 (0 or negative values are not allowed).';
+            if (exchangeQtyErr) exchangeQtyErr.classList.remove('d-none');
+            replacementQtyInput.focus();
+            return;
+        }
+        const repQty = parseInt(rawRepVal, 10);
         const repPrice = parseFloat(repOpt.getAttribute('data-price'));
         const repProductId = parseInt(repOpt.value);
 
@@ -1033,7 +1115,10 @@
             .reduce((sum, item) => sum + item.quantity, 0);
 
         if (repQty + existingRepQty > effectiveStock) {
-            alert(`Insufficient stock. Total replacement quantity would exceed available stock (${effectiveStock}).`);
+            if (exchangeQtyErrText) exchangeQtyErrText.textContent = `Insufficient stock. Total replacement quantity would exceed available stock (${effectiveStock}).`;
+            if (exchangeQtyErr) exchangeQtyErr.classList.remove('d-none');
+            replacementQtyInput.classList.add('is-invalid', 'border', 'border-danger');
+            replacementQtyInput.focus();
             return;
         }
 
@@ -1057,6 +1142,8 @@
             document.getElementById('replacementBarcodeSearch').value = '';
         }
         replacementQtyInput.value = 1;
+        replacementQtyInput.classList.remove('is-invalid', 'border', 'border-danger');
+        if (exchangeQtyErr) exchangeQtyErr.classList.add('d-none');
         priceDiffLabel.textContent = 'Diff: ₹0';
         priceDiffLabel.className = 'w-100 p-2 rounded-pill bg-white text-center fw-bold text-dark small';
 

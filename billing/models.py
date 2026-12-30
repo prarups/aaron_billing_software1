@@ -293,14 +293,40 @@ class BillItem(models.Model):
 
 class BranchGoal(models.Model):
     branch = models.ForeignKey('core.Branch', on_delete=models.CASCADE, related_name='goals')
-    month = models.DateField(help_text="First day of the target month (e.g., 2026-06-01)")
+    month = models.DateField(null=True, blank=True, help_text="First day of the start_date month (legacy/reference)")
+    start_date = models.DateField(db_index=True, help_text="Goal start date (From Date)")
+    end_date = models.DateField(db_index=True, help_text="Goal end date (To Date)")
     target_sales = models.DecimalField(max_digits=12, decimal_places=0, default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        unique_together = ('branch', 'month')
+        ordering = ['-start_date', '-updated_at']
+        indexes = [
+            models.Index(fields=['branch', 'start_date', 'end_date'], name='billing_goal_branch_dates_idx'),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.start_date and not self.month:
+            self.month = self.start_date.replace(day=1)
+        elif self.start_date:
+            self.month = self.start_date.replace(day=1)
+        super().save(*args, **kwargs)
+
+    @property
+    def days_count(self):
+        if self.start_date and self.end_date:
+            return max(1, (self.end_date - self.start_date).days + 1)
+        return 0
+
+    @property
+    def period_label(self):
+        if not self.start_date or not self.end_date:
+            return self.month.strftime('%b %Y') if self.month else ''
+        if self.start_date.year == self.end_date.year:
+            return f"{self.start_date.strftime('%d %b')} – {self.end_date.strftime('%d %b %Y')}"
+        return f"{self.start_date.strftime('%d %b %Y')} – {self.end_date.strftime('%d %b %Y')}"
 
     def __str__(self):
-        return f"{self.branch.name} Goal - {self.month.strftime('%B %Y')}: ₹{self.target_sales}"
+        return f"{self.branch.name} Goal ({self.period_label}): ₹{self.target_sales}"
 
